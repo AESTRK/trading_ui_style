@@ -390,6 +390,9 @@ pub fn classify_issue_severity(text: &str) -> IssueSeverity {
         "KRAKEN_SNAPSHOT_EMPTY",
         "COINBASE_SNAPSHOT_EMPTY",
         "SYMBOL_RULES_EMPTY",
+        "STATICS CURRENCY — SONDE",
+        "PAIRE(S) TICKER ABSENTE",
+        "PAS DE BLOCAGE STACK",
     ];
     if WARN_ONLY.iter().any(|k| u.contains(k)) {
         return IssueSeverity::Warning;
@@ -416,7 +419,10 @@ pub fn classify_issue_severity(text: &str) -> IssueSeverity {
         "WS_CONNECT_FAILED",
         "SUBSCRIBE_FAILED",
         "TOKIO_RUNTIME",
-        "STATICS",
+        "STATICS ARRÊTÉ",
+        "STATICS CURRENCY OFF",
+        "FX_STABLECOINS_UNAVAILABLE",
+        "FX_SNAPSHOT_EMPTY",
         "INSTRUMENT_MAP",
         "CONNECTIVITY",
         "BUDGET RÉSEAU",
