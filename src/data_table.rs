@@ -184,6 +184,46 @@ pub fn show_sticky_header_table_rows<R>(
     (header_event, body_out.expect("sticky table rows body"))
 }
 
+/// Même que [`show_sticky_header_table_rows`], mais hauteur viewport fixe (catalogue egui :
+/// `available_height()` ment après chrome — scrollbar / bande vide en bas).
+pub fn show_sticky_header_table_rows_in_viewport<R>(
+    ui: &mut Ui,
+    table_id: Id,
+    row_height: f32,
+    row_count: usize,
+    viewport_height: f32,
+    draw_header: impl FnOnce(&mut Ui) -> TableHeaderEvent,
+    mut draw_rows: impl FnMut(&mut Ui, std::ops::Range<usize>) -> R,
+) -> (TableHeaderEvent, R) {
+    let mut header_event = TableHeaderEvent::default();
+    let mut body_out: Option<R> = None;
+    let outer_height = viewport_height.max(row_height * 2.0);
+    let body_height = (outer_height - row_height).max(row_height);
+    ScrollArea::horizontal()
+        .id_salt(table_id.with("h_scroll"))
+        .auto_shrink([false, false])
+        .drag_to_scroll(false)
+        .max_height(outer_height)
+        .show(ui, |ui| {
+            ui.vertical(|ui| {
+                header_event = with_zero_row_spacing(ui, draw_header);
+                body_out = Some(
+                    ScrollArea::vertical()
+                        .id_salt(table_id.with("v_scroll"))
+                        .auto_shrink([false, false])
+                        .drag_to_scroll(true)
+                        .max_height(body_height)
+                        .min_scrolled_height(body_height)
+                        .show_rows(ui, row_height, row_count, |ui, row_range| {
+                            with_zero_row_spacing(ui, |ui| draw_rows(ui, row_range))
+                        })
+                        .inner,
+                );
+            });
+        });
+    (header_event, body_out.expect("sticky table rows viewport body"))
+}
+
 /// En-tête triable : clic sur une colonne pour trier ; reclic inverse le sens (flèche).
 pub fn draw_header_row(
     ui: &mut Ui,
