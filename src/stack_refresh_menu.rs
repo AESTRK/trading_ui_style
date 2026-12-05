@@ -63,6 +63,8 @@ pub struct RefreshToolbarHook {
     pub recharger_historique: RefreshSlot,
     /// Sous-menu app (ex. flux ZMQ ciblés Risk).
     pub extra_menu: Option<RefreshExtraMenuDraw>,
+    /// Titre du sous-menu [`extra_menu`] (défaut « Flux ciblé »).
+    pub extra_menu_label: Option<&'static str>,
 }
 
 impl RefreshToolbarHook {
@@ -94,6 +96,7 @@ impl RefreshToolbarHook {
             recharger_referentiel: RefreshSlot::HIDDEN,
             recharger_historique: RefreshSlot::HIDDEN,
             extra_menu: None,
+            extra_menu_label: None,
         }
     }
 
@@ -109,6 +112,7 @@ impl RefreshToolbarHook {
             recharger_referentiel: RefreshSlot::HIDDEN,
             recharger_historique: RefreshSlot::HIDDEN,
             extra_menu: None,
+            extra_menu_label: None,
         }
     }
 
@@ -291,7 +295,8 @@ pub fn draw_refresh_menu(
             "Tous les flux entrants",
         );
         if let Some(draw) = h.extra_menu {
-            ui.menu_button("Flux ciblé", |ui| {
+            let sub_label = h.extra_menu_label.unwrap_or("Flux ciblé");
+            ui.menu_button(sub_label, |ui| {
                 draw(ui, ctx, app_id);
             });
         }
