@@ -70,11 +70,13 @@ pub fn klines_repaint_ms(jobs_heavy: bool, index_idle_prix: bool, index_or_gap_c
     }
 }
 
+/// Cadence repaint chartboard — réactive au clic ; WS pousse des repaints via `live_repaint_ms`.
 pub fn chartboard_repaint_ms(busy: bool, auto_refresh_sec: u64) -> u64 {
     if busy {
         trading_tier_ms()
     } else {
-        let half = auto_refresh_sec.saturating_mul(1000) / 2;
-        half.max(supervision_repaint_ms(0)).min(10_000)
+        let ui = trading_tier_ms();
+        let poll = auto_refresh_sec.saturating_mul(1000) / 4;
+        ui.min(poll.max(supervision_repaint_ms(0))).min(2_000)
     }
 }
