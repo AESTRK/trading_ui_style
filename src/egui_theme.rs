@@ -1,6 +1,7 @@
 //! Thème egui partagé — une seule apparence fenêtre (sans contour parasite).
 
 use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::OnceLock;
 
 use crate::{palette, Rgb, ThemeMode, TradingPalette};
 
@@ -20,6 +21,24 @@ const THEME_LIGHT: u8 = 1;
 const THEME_DARK: u8 = 2;
 
 static LAST_APPLIED_THEME: AtomicU8 = AtomicU8::new(THEME_UNKNOWN);
+/// Dernière lecture OS non ambiguë — quand `system_theme()` est `None` un frame sur deux (macOS).
+static LAST_KNOWN_OS_THEME: AtomicU8 = AtomicU8::new(THEME_UNKNOWN);
+
+fn encode_theme_mode(mode: ThemeMode) -> u8 {
+    if mode == ThemeMode::Dark {
+        THEME_DARK
+    } else {
+        THEME_LIGHT
+    }
+}
+
+fn decode_theme_mode(encoded: u8) -> Option<ThemeMode> {
+    match encoded {
+        THEME_DARK => Some(ThemeMode::Dark),
+        THEME_LIGHT => Some(ThemeMode::Light),
+        _ => None,
+    }
+}
 
 pub fn color(rgb: Rgb) -> egui::Color32 {
     egui::Color32::from_rgb(rgb.r, rgb.g, rgb.b)
@@ -37,20 +56,55 @@ fn env_theme_override() -> Option<ThemeMode> {
     }
 }
 
-/// Thème OS via egui uniquement (`AL_UI_THEME` = override explicite).
-pub fn detect_theme_mode(ctx: &egui::Context) -> Option<ThemeMode> {
-    if let Some(mode) = env_theme_override() {
-        return Some(mode);
-    }
+fn cached_env_theme() -> Option<ThemeMode> {
+    static CACHE: OnceLock<Option<ThemeMode>> = OnceLock::new();
+    *CACHE.get_or_init(env_theme_override)
+}
+
+fn os_theme_mode(ctx: &egui::Context) -> Option<ThemeMode> {
     ctx.system_theme().map(|theme| match theme {
         egui::Theme::Dark => ThemeMode::Dark,
         egui::Theme::Light => ThemeMode::Light,
     })
 }
 
-/// Thème effectif — préfère l’OS / `AL_UI_THEME` ; sinon clair (évite le flash noir egui au boot).
+/// Thème OS via egui (`AL_UI_THEME` = override explicite).
+pub fn detect_theme_mode(ctx: &egui::Context) -> Option<ThemeMode> {
+    cached_env_theme().or_else(|| os_theme_mode(ctx))
+}
+
+/// Dernier thème appliqué — utilisé quand `system_theme()` est `None` (évite le scintillement clair/sombre).
+fn theme_mode_from_sticky() -> ThemeMode {
+    match LAST_APPLIED_THEME.load(Ordering::Relaxed) {
+        THEME_DARK => ThemeMode::Dark,
+        THEME_LIGHT => ThemeMode::Light,
+        _ => ThemeMode::Light,
+    }
+}
+
+/// OS avec mémoire — ne retombe pas sur clair quand `system_theme()` clignote.
+fn os_theme_mode_sticky(ctx: &egui::Context) -> ThemeMode {
+    if let Some(mode) = os_theme_mode(ctx) {
+        LAST_KNOWN_OS_THEME.store(encode_theme_mode(mode), Ordering::Relaxed);
+        return mode;
+    }
+    decode_theme_mode(LAST_KNOWN_OS_THEME.load(Ordering::Relaxed))
+        .or_else(|| decode_theme_mode(LAST_APPLIED_THEME.load(Ordering::Relaxed)))
+        .unwrap_or(ThemeMode::Light)
+}
+
+/// Résolution pour `apply_system_visuals` — seul endroit qui interroge l’OS (via le wrapper `run_native`).
+fn resolve_theme_for_apply(ctx: &egui::Context) -> ThemeMode {
+    if let Some(mode) = cached_env_theme() {
+        return mode;
+    }
+    os_theme_mode_sticky(ctx)
+}
+
+/// Thème effectif pour palette / couleurs — aligné sur les visuals déjà appliqués, sans second poll OS.
 pub fn theme_mode(ctx: &egui::Context) -> ThemeMode {
-    detect_theme_mode(ctx).unwrap_or(ThemeMode::Light)
+    let _ = ctx;
+    cached_env_theme().unwrap_or_else(theme_mode_from_sticky)
 }
 
 pub fn theme_mode_ui(ui: &egui::Ui) -> ThemeMode {
@@ -105,12 +159,8 @@ pub fn stack_clear_color(visuals: &egui::Visuals) -> [f32; 4] {
 }
 
 pub fn apply_system_visuals(ctx: &egui::Context) {
-    let mode = theme_mode(ctx);
-    let encoded = if mode == ThemeMode::Dark {
-        THEME_DARK
-    } else {
-        THEME_LIGHT
-    };
+    let mode = resolve_theme_for_apply(ctx);
+    let encoded = encode_theme_mode(mode);
     let prev = LAST_APPLIED_THEME.load(Ordering::Relaxed);
     if prev != encoded || prev == THEME_UNKNOWN {
         LAST_APPLIED_THEME.store(encoded, Ordering::Relaxed);
