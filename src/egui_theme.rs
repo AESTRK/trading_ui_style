@@ -107,6 +107,18 @@ pub fn theme_mode(ctx: &egui::Context) -> ThemeMode {
     cached_env_theme().unwrap_or_else(theme_mode_from_sticky)
 }
 
+/// Palette alignée sur les visuals egui déjà appliqués ce frame (évite décalage clair/sombre vs `theme_mode`).
+pub fn theme_mode_ctx(ctx: &egui::Context) -> ThemeMode {
+    if let Some(mode) = cached_env_theme() {
+        return mode;
+    }
+    if ctx.style().visuals.dark_mode {
+        ThemeMode::Dark
+    } else {
+        ThemeMode::Light
+    }
+}
+
 pub fn theme_mode_ui(ui: &egui::Ui) -> ThemeMode {
     if ui.visuals().dark_mode {
         ThemeMode::Dark
