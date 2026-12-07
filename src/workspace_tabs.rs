@@ -3,7 +3,7 @@
 use eframe::egui::{self, Color32, FontId, RichText, Sense, Stroke, Ui};
 
 use crate::config_window::TOOLBAR_CONTROL_HEIGHT;
-use crate::egui_theme::{color, theme_mode};
+use crate::egui_theme::{color, theme_mode_ctx};
 use crate::toolbar::toolbar_font;
 use crate::{palette, TEXT_SIZES};
 
@@ -33,7 +33,7 @@ impl Default for WorkspaceTabStyle {
 
 /// Style aligné sur le thème courant (taille table, comme Klines Cache).
 pub fn workspace_tab_style_from_ui(ui: &Ui) -> WorkspaceTabStyle {
-    let p = palette(theme_mode(ui.ctx()));
+    let p = palette(theme_mode_ctx(ui.ctx()));
     WorkspaceTabStyle {
         active_text: color(p.text),
         inactive_text: color(p.muted),
@@ -46,7 +46,7 @@ pub fn workspace_tab_style_from_ui(ui: &Ui) -> WorkspaceTabStyle {
 
 /// Onglets dans `show_app_toolbar` (alignés Config Manager, max ~72 px).
 pub fn workspace_tab_style_for_toolbar(ui: &Ui) -> WorkspaceTabStyle {
-    let p = palette(theme_mode(ui.ctx()));
+    let p = palette(theme_mode_ctx(ui.ctx()));
     WorkspaceTabStyle {
         active_text: color(p.text),
         inactive_text: color(p.muted),

@@ -101,7 +101,7 @@ fn resolve_theme_for_apply(ctx: &egui::Context) -> ThemeMode {
     os_theme_mode_sticky(ctx)
 }
 
-/// Thème effectif pour palette / couleurs — aligné sur les visuals déjà appliqués, sans second poll OS.
+/// Dernier thème enregistré par [`apply_system_visuals`] — ne pas utiliser pour peindre (préférer [`theme_mode_ctx`]).
 pub fn theme_mode(ctx: &egui::Context) -> ThemeMode {
     let _ = ctx;
     cached_env_theme().unwrap_or_else(theme_mode_from_sticky)
@@ -186,7 +186,7 @@ pub fn apply_system_visuals(ctx: &egui::Context) {
 
 /// Fond unifié panneaux top (toolbar + bandeaux) — palette stack, pas le clear viewport (noir).
 pub fn top_stack_fill(ctx: &egui::Context) -> egui::Color32 {
-    color(palette(theme_mode(ctx)).panel_fill)
+    color(palette(theme_mode_ctx(ctx)).panel_fill)
 }
 
 /// Peint tout le panneau top (évite une bande noire si un `add_space` laisse le viewport visible).
@@ -230,7 +230,7 @@ pub fn stack_top_panel_frame(ctx: &egui::Context) -> egui::Frame {
 }
 
 pub fn central_panel_frame(ctx: &egui::Context) -> egui::Frame {
-    let fill = color(palette(theme_mode(ctx)).panel_fill);
+    let fill = color(palette(theme_mode_ctx(ctx)).panel_fill);
     egui::Frame::new()
         .fill(fill)
         .stroke(egui::Stroke::NONE)
