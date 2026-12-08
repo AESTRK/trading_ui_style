@@ -13,6 +13,7 @@ pub mod orders_table;
 pub mod stack_export_menu;
 pub mod stack_refresh_menu;
 pub mod stack_panel;
+pub mod table_state;
 pub mod toolbar;
 pub mod workspace_tabs;
 
@@ -45,7 +46,7 @@ pub use launcher::{
     hide_dock_requested, prepare_native_options, run_native,
 };
 
-pub use banner::FeedBanner;
+pub use banner::{feed_banner_blink_alert, issue_strip_blink_enabled, FeedBanner};
 pub use banner_dismiss::{
     draw_dismissible_warning_row, with_dismiss_registry, BannerDismissRegistry,
 };
@@ -130,6 +131,12 @@ pub const SELL_RED: Rgb = Rgb::new(220, 45, 65);
 pub const MID_BLUE: Rgb = Rgb::new(60, 130, 255);
 pub const WARNING_YELLOW: Rgb = Rgb::new(220, 160, 20);
 
+pub use table_state::{
+    enabled_row_fill, off_only_row_fill, on_off_cell, state_chip_tint, state_row_tint,
+    statics_stable_row_fill, trading_control_row_fill, StateTableCell, TABLE_STATE_CHIP_FILL,
+    TABLE_STATE_ROW_FILL,
+};
+
 pub const TEXT_SIZES: TradingTextSizes = TradingTextSizes {
     toolbar: 12.0,
     table: 11.0,
@@ -178,8 +185,8 @@ pub const LIGHT_PALETTE: TradingPalette = TradingPalette {
     widget_open: Rgb::new(225, 225, 225),
     selection_bg: Rgb::new(190, 215, 245),
     selection_stroke: Rgb::new(25, 25, 25),
-    buy: Rgb::new(0, 125, 55),
-    sell: Rgb::new(190, 40, 60),
+    buy: BUY_GREEN,
+    sell: SELL_RED,
     mid: Rgb::new(35, 95, 190),
     warning: Rgb::new(180, 140, 0),
 };

@@ -54,7 +54,9 @@ pub fn show_issue_panel(
             );
             crate::egui_theme::fill_top_stack_remainder(ui);
         });
-        crate::banner::request_repaint_for_issue_blink(ctx);
+        if crate::banner::issue_strip_blink_enabled() {
+            crate::banner::request_repaint_for_issue_blink(ctx);
+        }
     });
 }
 

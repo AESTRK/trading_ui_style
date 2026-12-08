@@ -163,6 +163,26 @@ pub fn prepare_issue_top_panel(ui: &mut egui::Ui) {
 /// Période clignotement erreur / warning (alternance clair / assombri).
 pub const BLINK_PERIOD_SEC: f64 = 0.55;
 
+/// Bandeaux erreur / avertissement : alternance ~2 Hz (voir `GUI_ISSUE_STRIP_POLICY.md`).
+pub const ISSUE_STRIP_BLINK: bool = true;
+
+/// Désactiver sans recompile : `AL_UI_ISSUE_STRIP_BLINK=0`.
+pub fn issue_strip_blink_enabled() -> bool {
+    if let Ok(v) = std::env::var("AL_UI_ISSUE_STRIP_BLINK") {
+        match v.trim().to_ascii_lowercase().as_str() {
+            "0" | "false" | "off" | "no" => return false,
+            "1" | "true" | "on" | "yes" => return true,
+            _ => {}
+        }
+    }
+    ISSUE_STRIP_BLINK
+}
+
+/// Appels `draw_feed_banner(..., blink_alert: …)` — respecte [`issue_strip_blink_enabled`].
+pub fn feed_banner_blink_alert(would_blink: bool) -> bool {
+    issue_strip_blink_enabled() && would_blink
+}
+
 /// Délai jusqu'à la prochaine transition de phase du clignotement.
 pub fn duration_until_next_blink_at(time_sec: f64) -> Duration {
     let phase = time_sec / BLINK_PERIOD_SEC;
@@ -211,6 +231,9 @@ pub struct BannerButtonStyle {
 
 pub fn alert_bg(ctx: &egui::Context, base: Rgb) -> egui::Color32 {
     let base_c = rgb_color(base);
+    if !issue_strip_blink_enabled() {
+        return base_c;
+    }
     let t = ctx.input(|i| i.time);
     if (t / BLINK_PERIOD_SEC) as i64 % 2 == 0 {
         base_c
@@ -221,6 +244,9 @@ pub fn alert_bg(ctx: &egui::Context, base: Rgb) -> egui::Color32 {
 
 pub fn warning_bg(ctx: &egui::Context, base: Rgb) -> egui::Color32 {
     let base_c = rgb_color(base);
+    if !issue_strip_blink_enabled() {
+        return base_c;
+    }
     let t = ctx.input(|i| i.time);
     if (t / BLINK_PERIOD_SEC) as i64 % 2 == 0 {
         base_c
@@ -286,7 +312,8 @@ pub fn draw_feed_banner(
         return false;
     }
     let mut clicked = false;
-    let fill = if blink_alert {
+    let blink_fill = feed_banner_blink_alert(blink_alert);
+    let fill = if blink_fill {
         alert_bg(ctx, banner.bg)
     } else {
         rgb_color(banner.bg)
@@ -298,7 +325,7 @@ pub fn draw_feed_banner(
         egui::Margin::symmetric(10, 5)
     };
     draw_banner_frame(ui, fill, inner_margin, compact_strip, |ui| {
-        let mark = title_mark.unwrap_or_else(|| infer_banner_title_mark(banner, blink_alert));
+        let mark = title_mark.unwrap_or_else(|| infer_banner_title_mark(banner, blink_fill));
         draw_banner_title_detail_row(
             ui,
             mark,
@@ -409,7 +436,7 @@ pub fn draw_resolved_banner(
     );
 }
 
-/// Bandeaux empilés erreur (rouge clignotant) + avertissement (ambre).
+/// Bandeaux empilés erreur (rouge) + avertissement (ambre).
 pub fn draw_stacked_issue_banners(
     ui: &mut egui::Ui,
     ctx: &egui::Context,

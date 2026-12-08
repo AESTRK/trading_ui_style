@@ -52,6 +52,8 @@ Bibliothèque de style commune consommée par les applications Rust (`orderbook`
 | `banner::draw_secondary_banner` | Bandeau secondaire (carnets, API absente, connectivité) |
 | `banner::WsDowntimeStats` | Dernière coupure / cumul / déconnexions |
 | `app_issues` / `issues` | Bandeaux classifiés (connectivité, persist, …) avec `paint_top_stack_panel_bg` |
+| `issue_strip_blink_enabled`, `feed_banner_blink_alert` | Clignotement bandeaux (~2 Hz) ; `AL_UI_ISSUE_STRIP_BLINK=0` pour couper — `GUI_ISSUE_STRIP_POLICY.md` |
+| `table_state` | Fonds ON/OFF tableaux (`enabled_row_fill`, `on_off_cell`, `TABLE_STATE_*`) |
 | `egui_theme::paint_top_stack_panel_bg` | Fond unifié derrière toolbar + bandeaux en haut de fenêtre |
 | `egui_theme::top_stack_fill` | Couleur de fond du stack top (clair / sombre) |
 
