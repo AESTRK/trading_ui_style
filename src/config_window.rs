@@ -22,8 +22,6 @@ pub const CONFIG_WINDOW_SIZE: egui::Vec2 = egui::vec2(460.0, 520.0);
 pub const CONFIG_WINDOW_SIZE_TALL: egui::Vec2 = egui::vec2(520.0, 720.0);
 
 const MIN_VIEWPORT_SIZE: egui::Vec2 = egui::vec2(360.0, 280.0);
-/// Bandeaux emergency_panel / fenêtres basses — resize live persist sans rejeter `1800x270`.
-const MIN_LIVE_GEOMETRY: egui::Vec2 = egui::vec2(240.0, 96.0);
 
 const GEOMETRY_PERSIST_KEYS: &[&str] = &["gui_geometry", "window_geometry", "app_geometry"];
 
@@ -38,8 +36,6 @@ pub fn parse_window_geometry_wxh(geometry: &str) -> Option<egui::Vec2> {
     let w: f32 = w.parse().ok()?;
     let h: f32 = h.parse().ok()?;
     if w >= MIN_VIEWPORT_SIZE.x && h >= MIN_VIEWPORT_SIZE.y {
-        Some(egui::vec2(w, h))
-    } else if w >= MIN_LIVE_GEOMETRY.x && h >= MIN_LIVE_GEOMETRY.y {
         Some(egui::vec2(w, h))
     } else {
         None
