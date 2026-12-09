@@ -13,8 +13,8 @@ impl<'a> App for StackClearColorApp<'a> {
         self.0.update(ctx, frame);
     }
 
-    fn clear_color(&self, visuals: &egui::Visuals) -> [f32; 4] {
-        crate::egui_theme::stack_clear_color(visuals)
+    fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
+        crate::egui_theme::stack_clear_color_for_applied_theme()
     }
 
     fn save(&mut self, storage: &mut dyn eframe::Storage) {

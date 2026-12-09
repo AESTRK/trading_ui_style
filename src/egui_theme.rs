@@ -81,6 +81,16 @@ fn os_theme_mode(ctx: &egui::Context) -> Option<ThemeMode> {
     })
 }
 
+/// macOS renvoie parfois `system_theme() == None` un frame sur deux — ne pas casser le debounce.
+fn os_theme_mode_stable(ctx: &egui::Context) -> Option<ThemeMode> {
+    if let Some(os) = os_theme_mode(ctx) {
+        return Some(os);
+    }
+    decode_theme_mode(LAST_KNOWN_OS_THEME.load(Ordering::Relaxed)).or_else(|| {
+        decode_theme_mode(LAST_APPLIED_THEME.load(Ordering::Relaxed))
+    })
+}
+
 /// Thème OS via egui (`AL_UI_THEME` = override explicite).
 pub fn detect_theme_mode(ctx: &egui::Context) -> Option<ThemeMode> {
     cached_env_theme().or_else(|| os_theme_mode(ctx))
@@ -97,17 +107,15 @@ fn resolve_theme_for_apply(ctx: &egui::Context) -> ThemeMode {
     let applied_enc = LAST_APPLIED_THEME.load(Ordering::Relaxed);
     let applied = decode_theme_mode(applied_enc);
 
-    let Some(os) = os_theme_mode(ctx) else {
+    let Some(os) = os_theme_mode_stable(ctx) else {
         return decode_theme_mode(LAST_KNOWN_OS_THEME.load(Ordering::Relaxed))
             .or(applied)
             .unwrap_or(ThemeMode::Light);
     };
-    LAST_KNOWN_OS_THEME.store(encode_theme_mode(os), Ordering::Relaxed);
 
     let Some(applied) = applied else {
-        OS_ADOPT_CANDIDATE.store(THEME_UNKNOWN, Ordering::Relaxed);
-        OS_ADOPT_STREAK.store(0, Ordering::Relaxed);
-        return os;
+        // Boot : ne pas suivre `os` frame à frame (macOS peut osciller) — même debounce qu’en bascule.
+        return debounce_os_adopt(os, ThemeMode::Light);
     };
 
     let applied_enc = encode_theme_mode(applied);
@@ -115,22 +123,30 @@ fn resolve_theme_for_apply(ctx: &egui::Context) -> ThemeMode {
     if os_enc == applied_enc {
         OS_ADOPT_CANDIDATE.store(THEME_UNKNOWN, Ordering::Relaxed);
         OS_ADOPT_STREAK.store(0, Ordering::Relaxed);
+        LAST_KNOWN_OS_THEME.store(applied_enc, Ordering::Relaxed);
         return applied;
     }
 
+    debounce_os_adopt(os, applied)
+}
+
+/// Adopte `os` seulement après [`OS_THEME_ADOPT_STABLE_FRAMES`] lectures identiques.
+fn debounce_os_adopt(os: ThemeMode, hold: ThemeMode) -> ThemeMode {
+    let os_enc = encode_theme_mode(os);
     let cand = OS_ADOPT_CANDIDATE.load(Ordering::Relaxed);
     if cand == os_enc {
         let streak = OS_ADOPT_STREAK.fetch_add(1, Ordering::Relaxed) + 1;
         if streak >= OS_THEME_ADOPT_STABLE_FRAMES {
             OS_ADOPT_STREAK.store(0, Ordering::Relaxed);
             OS_ADOPT_CANDIDATE.store(THEME_UNKNOWN, Ordering::Relaxed);
+            LAST_KNOWN_OS_THEME.store(os_enc, Ordering::Relaxed);
             return os;
         }
     } else {
         OS_ADOPT_CANDIDATE.store(os_enc, Ordering::Relaxed);
         OS_ADOPT_STREAK.store(1, Ordering::Relaxed);
     }
-    applied
+    decode_theme_mode(LAST_KNOWN_OS_THEME.load(Ordering::Relaxed)).unwrap_or(hold)
 }
 
 /// Thème courant pour peindre — aligné sur les visuals egui déjà appliqués ce frame.
@@ -154,18 +170,17 @@ pub fn ui_color_cache_key(ctx: &egui::Context) -> UiColorCacheKey {
 
 /// Thème pour peindre (`ui_palette_ui`, caches couleurs) — aligné sur le dernier `apply_system_visuals`,
 /// pas sur `visuals.dark_mode` seul (macOS peut osciller frame à frame avant debounce apply).
-pub fn theme_mode_ctx(ctx: &egui::Context) -> ThemeMode {
+pub fn theme_mode_ctx(_ctx: &egui::Context) -> ThemeMode {
     if let Some(mode) = cached_env_theme() {
         return mode;
     }
     if let Some(mode) = decode_theme_mode(LAST_APPLIED_THEME.load(Ordering::Relaxed)) {
         return mode;
     }
-    if ctx.style().visuals.dark_mode {
-        ThemeMode::Dark
-    } else {
-        ThemeMode::Light
+    if let Some(mode) = decode_theme_mode(LAST_KNOWN_OS_THEME.load(Ordering::Relaxed)) {
+        return mode;
     }
+    ThemeMode::Light
 }
 
 pub fn theme_mode_ui(ui: &egui::Ui) -> ThemeMode {
@@ -212,25 +227,58 @@ pub fn visuals_from_palette(mode: ThemeMode, trading: TradingPalette) -> egui::V
     visuals
 }
 
+/// Thème déjà commité par `apply_system_visuals` (stable pour fond viewport WGPU).
+pub fn applied_theme_mode() -> ThemeMode {
+    if let Some(mode) = cached_env_theme() {
+        return mode;
+    }
+    if let Some(mode) = decode_theme_mode(LAST_APPLIED_THEME.load(Ordering::Relaxed)) {
+        return mode;
+    }
+    if let Some(mode) = decode_theme_mode(LAST_KNOWN_OS_THEME.load(Ordering::Relaxed)) {
+        return mode;
+    }
+    ThemeMode::Light
+}
+
+/// Fond viewport stack — palette appliquée, pas `visuals` egui (peut osciller sur macOS).
+pub fn stack_clear_color_for_applied_theme() -> [f32; 4] {
+    let mode = applied_theme_mode();
+    color(palette(mode).window_fill).to_normalized_gamma_f32()
+}
+
 /// Couleur OpenGL/WGPU de fond viewport — alignée sur la palette stack (pas le défaut eframe ~noir).
 pub fn stack_clear_color(visuals: &egui::Visuals) -> [f32; 4] {
-    visuals.window_fill().to_normalized_gamma_f32()
+    let _ = visuals;
+    stack_clear_color_for_applied_theme()
+}
+
+fn apply_already_ran_this_frame(ctx: &egui::Context) -> bool {
+    let frame = ctx.cumulative_pass_nr();
+    ctx.data_mut(|d| {
+        let id = egui::Id::new("alphalagoon_apply_system_visuals");
+        if d.get_temp::<u64>(id) == Some(frame) {
+            true
+        } else {
+            d.insert_temp(id, frame);
+            false
+        }
+    })
 }
 
 pub fn apply_system_visuals(ctx: &egui::Context) {
+    if apply_already_ran_this_frame(ctx) {
+        return;
+    }
     crate::palette_config::refresh_if_palette_referential_changed();
     let mode = resolve_theme_for_apply(ctx);
     let encoded = encode_theme_mode(mode);
     let generation = palette_generation();
-    let visuals_dark = ctx.style().visuals.dark_mode;
-    let want_dark = mode == ThemeMode::Dark;
     let prev_theme = LAST_APPLIED_THEME.load(Ordering::Relaxed);
     let prev_gen = LAST_APPLIED_PALETTE_GENERATION.load(Ordering::Relaxed);
-    if prev_theme == encoded
-        && prev_gen == generation
-        && visuals_dark == want_dark
-        && prev_theme != THEME_UNKNOWN
-    {
+    // Ne pas comparer `visuals.dark_mode` : sur macOS il peut osciller frame à frame alors que
+    // `resolve_theme_for_apply` est stable — re-set_visuals à chaque frame = scintillement fenêtre.
+    if prev_theme == encoded && prev_gen == generation && prev_theme != THEME_UNKNOWN {
         return;
     }
     LAST_APPLIED_THEME.store(encoded, Ordering::Relaxed);

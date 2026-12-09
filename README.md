@@ -40,7 +40,7 @@ Bibliothèque de style commune consommée par les applications Rust (`orderbook`
 | Export | Description |
 |--------|-------------|
 | `TradingPalette`, `ThemeMode`, `palette(mode)` | Couleurs fenêtre **clair / sombre** (référentiel `themes.dark` / `themes.light`) |
-| `egui_theme::apply_system_visuals`, `theme_mode_ctx` | Apply suit l’OS (debounce) ; peinture = `visuals.dark_mode` + `AL_UI_THEME` |
+| `egui_theme::apply_system_visuals`, `theme_mode_ctx` | Thème OS debouncé ; peinture = dernier apply (`LAST_APPLIED`) ; fond viewport = palette appliquée ; `AL_UI_THEME` force clair/sombre |
 | `buy_green()`, `sell_red()`, `banner_*`, … | Sémantique chargée depuis `ui_palette.json` |
 | `UiPalette`, `ui_palette_ctx`, `ui_palette_ui` | Palette egui unique (toutes les GUIs) |
 | `chart_colors` | Courbes Risk / klines / PnL (`exposure_scope_plot_colors`, `PNL_REALIZED`, …) |

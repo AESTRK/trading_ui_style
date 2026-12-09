@@ -1,9 +1,12 @@
 //! Chargement palette depuis `AL_UI_PALETTE_REFERENTIAL` (référentiel seul).
 
+use std::collections::hash_map::DefaultHasher;
 use std::fs;
+use std::hash::{Hash, Hasher};
 use std::path::Path;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::RwLock;
+use std::sync::{Mutex, RwLock};
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
 use once_cell::sync::Lazy;
@@ -13,14 +16,18 @@ use crate::{Rgb, ThemeMode, TradingPalette};
 
 pub const PATH_ENV: &str = "AL_UI_PALETTE_REFERENTIAL";
 
-static ACTIVE: Lazy<RwLock<LoadedPalette>> = Lazy::new(|| {
-    RwLock::new(
-        load_palette()
-            .unwrap_or_else(|e| panic!("{PATH_ENV} requis — inject suite / launcher. Détail: {e}")),
-    )
-});
+static LAST_CONTENT_HASH: Lazy<RwLock<u64>> = Lazy::new(|| RwLock::new(0));
+static LAST_PALETTE_PROBE: Lazy<Mutex<Instant>> = Lazy::new(|| Mutex::new(Instant::now()));
+const PALETTE_PROBE_MIN: Duration = Duration::from_millis(350);
 
-static LAST_REFERENTIAL_MTIME_NS: Lazy<RwLock<u64>> = Lazy::new(|| RwLock::new(0));
+static ACTIVE: Lazy<RwLock<LoadedPalette>> = Lazy::new(|| {
+    let loaded = load_palette()
+        .unwrap_or_else(|e| panic!("{PATH_ENV} requis — inject suite / launcher. Détail: {e}"));
+    if let Ok(h) = referential_content_hash() {
+        *LAST_CONTENT_HASH.write().expect("palette hash lock") = h;
+    }
+    RwLock::new(loaded)
+});
 
 static PALETTE_GENERATION: AtomicU32 = AtomicU32::new(0);
 
@@ -367,35 +374,57 @@ pub fn palette_generation() -> u32 {
 }
 
 pub fn refresh_if_palette_referential_changed() {
-    let mtime = referential_mtime_ns();
-    let mut last = LAST_REFERENTIAL_MTIME_NS.write().expect("palette mtime lock");
-    if *last == mtime {
+    let Ok(mut probe) = LAST_PALETTE_PROBE.lock() else {
+        return;
+    };
+    let now = Instant::now();
+    if now.duration_since(*probe) < PALETTE_PROBE_MIN {
         return;
     }
-    let next =
-        load_palette().expect("rechargement ui_palette après changement référentiel");
+    *probe = now;
+
+    let Some(path) = referential_path_buf() else {
+        return;
+    };
+    let hash = match file_content_hash(&path) {
+        Ok(h) => h,
+        Err(e) => {
+            tracing::debug!(target: "ui_palette", "référentiel illisible (refresh ignoré): {e:#}");
+            return;
+        }
+    };
+    if *LAST_CONTENT_HASH.read().expect("palette hash lock") == hash {
+        return;
+    }
+    let next = match load_palette() {
+        Ok(p) => p,
+        Err(e) => {
+            tracing::warn!(target: "ui_palette", "rechargement palette ignoré: {e:#}");
+            return;
+        }
+    };
     *ACTIVE.write().expect("palette lock") = next;
-    *last = mtime;
+    *LAST_CONTENT_HASH.write().expect("palette hash lock") = hash;
     PALETTE_GENERATION.fetch_add(1, Ordering::Relaxed);
 }
 
-fn file_mtime_ns(path: &Path) -> u64 {
-    fs::metadata(path)
-        .ok()
-        .and_then(|m| m.modified().ok())
-        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-        .map(|d| d.as_nanos() as u64)
-        .unwrap_or(0)
-}
-
-fn referential_mtime_ns() -> u64 {
-    let path = std::env::var(PATH_ENV)
+fn referential_path_buf() -> Option<std::path::PathBuf> {
+    std::env::var(PATH_ENV)
         .ok()
         .and_then(|p| expand_tilde(&p).ok())
-        .map(|s| Path::new(&s).to_path_buf());
-    path.as_deref()
-        .map(file_mtime_ns)
-        .unwrap_or(0)
+        .map(std::path::PathBuf::from)
+}
+
+fn file_content_hash(path: &Path) -> Result<u64> {
+    let bytes = fs::read(path)?;
+    let mut hasher = DefaultHasher::new();
+    bytes.hash(&mut hasher);
+    Ok(hasher.finish())
+}
+
+fn referential_content_hash() -> Result<u64> {
+    let path = referential_path_buf().with_context(|| format!("{PATH_ENV} manquant"))?;
+    file_content_hash(&path)
 }
 
 fn expand_tilde(path: &str) -> Result<String> {

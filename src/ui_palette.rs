@@ -72,7 +72,7 @@ pub fn ui_palette_mode(mode: ThemeMode) -> UiPalette {
 }
 
 pub fn ui_palette_ctx(ctx: &egui::Context) -> UiPalette {
-    crate::palette_config::refresh_if_palette_referential_changed();
+    // Hot-reload uniquement dans `apply_system_visuals` (évite double bump generation / frame).
     let mode = theme_mode_ctx(ctx);
     ui_palette_mode(mode)
 }
