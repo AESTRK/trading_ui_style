@@ -4,7 +4,7 @@ use std::collections::hash_map::DefaultHasher;
 use std::fs;
 use std::hash::{Hash, Hasher};
 use std::path::Path;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU8, Ordering};
 use std::sync::{Mutex, RwLock};
 use std::time::{Duration, Instant};
 
@@ -26,13 +26,28 @@ static ACTIVE: Lazy<RwLock<LoadedPalette>> = Lazy::new(|| {
     if let Ok(h) = referential_content_hash() {
         *LAST_CONTENT_HASH.write().expect("palette hash lock") = h;
     }
+    publish_appearance(loaded.appearance);
     RwLock::new(loaded)
 });
 
 static PALETTE_GENERATION: AtomicU32 = AtomicU32::new(0);
+static APPEARANCE_BITS: AtomicU8 = AtomicU8::new(0);
+
+const APPEARANCE_SYSTEM: u8 = 0;
+const APPEARANCE_LIGHT: u8 = 1;
+const APPEARANCE_DARK: u8 = 2;
+
+/// Mode d’affichage — seule source : `ui_palette.json` → `appearance`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UiAppearance {
+    System,
+    Light,
+    Dark,
+}
 
 #[derive(Clone, Debug)]
 pub struct LoadedPalette {
+    pub appearance: UiAppearance,
     pub semantic_epoch: u8,
     pub semantic: SemanticColors,
     pub banner: BannerColors,
@@ -178,6 +193,7 @@ impl VenueScopeColors {
 struct ReferentialDoc {
     schema: String,
     id: String,
+    appearance: String,
     semantic_epoch: u8,
     semantic: JsonSemantic,
     banner: JsonBanner,
@@ -373,39 +389,69 @@ pub fn palette_generation() -> u32 {
     PALETTE_GENERATION.load(Ordering::Relaxed)
 }
 
-pub fn refresh_if_palette_referential_changed() {
+pub fn appearance() -> UiAppearance {
+    let _ = &*ACTIVE;
+    match APPEARANCE_BITS.load(Ordering::Relaxed) {
+        APPEARANCE_LIGHT => UiAppearance::Light,
+        APPEARANCE_DARK => UiAppearance::Dark,
+        _ => UiAppearance::System,
+    }
+}
+
+fn publish_appearance(appearance: UiAppearance) {
+    let bits = match appearance {
+        UiAppearance::System => APPEARANCE_SYSTEM,
+        UiAppearance::Light => APPEARANCE_LIGHT,
+        UiAppearance::Dark => APPEARANCE_DARK,
+    };
+    APPEARANCE_BITS.store(bits, Ordering::Relaxed);
+}
+
+pub fn parse_appearance(raw: &str) -> Result<UiAppearance> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "system" => Ok(UiAppearance::System),
+        "light" => Ok(UiAppearance::Light),
+        "dark" => Ok(UiAppearance::Dark),
+        other => bail!("ui_palette appearance invalide: {other} (system|dark|light)"),
+    }
+}
+
+/// `true` si le délai mini entre deux sondes est écoulé (fichier relu, même si inchangé).
+pub fn refresh_if_palette_referential_changed() -> bool {
     let Ok(mut probe) = LAST_PALETTE_PROBE.lock() else {
-        return;
+        return false;
     };
     let now = Instant::now();
     if now.duration_since(*probe) < PALETTE_PROBE_MIN {
-        return;
+        return false;
     }
     *probe = now;
 
     let Some(path) = referential_path_buf() else {
-        return;
+        return true;
     };
     let hash = match file_content_hash(&path) {
         Ok(h) => h,
         Err(e) => {
             tracing::debug!(target: "ui_palette", "référentiel illisible (refresh ignoré): {e:#}");
-            return;
+            return true;
         }
     };
     if *LAST_CONTENT_HASH.read().expect("palette hash lock") == hash {
-        return;
+        return true;
     }
     let next = match load_palette() {
         Ok(p) => p,
         Err(e) => {
             tracing::warn!(target: "ui_palette", "rechargement palette ignoré: {e:#}");
-            return;
+            return true;
         }
     };
+    publish_appearance(next.appearance);
     *ACTIVE.write().expect("palette lock") = next;
     *LAST_CONTENT_HASH.write().expect("palette hash lock") = hash;
     PALETTE_GENERATION.fetch_add(1, Ordering::Relaxed);
+    true
 }
 
 fn referential_path_buf() -> Option<std::path::PathBuf> {
@@ -450,11 +496,12 @@ fn load_palette() -> Result<LoadedPalette> {
             doc.id
         );
     }
-    Ok(doc.into_loaded())
+    let appearance = parse_appearance(&doc.appearance)?;
+    Ok(doc.into_loaded(appearance))
 }
 
 impl ReferentialDoc {
-    fn into_loaded(self) -> LoadedPalette {
+    fn into_loaded(self, appearance: UiAppearance) -> LoadedPalette {
         let semantic = SemanticColors {
             buy_green: self.semantic.buy_green.into(),
             sell_red: self.semantic.sell_red.into(),
@@ -470,6 +517,7 @@ impl ReferentialDoc {
             neutral: self.banner.neutral.into(),
         };
         LoadedPalette {
+            appearance,
             semantic_epoch: self.semantic_epoch,
             semantic,
             banner,

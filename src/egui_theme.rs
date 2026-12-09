@@ -1,9 +1,9 @@
 //! Thème egui partagé — une seule apparence fenêtre (sans contour parasite).
 
 use std::sync::atomic::{AtomicU32, AtomicU8, Ordering};
-use std::sync::OnceLock;
+use std::time::Instant;
 
-use crate::palette_config::palette_generation;
+use crate::palette_config::{self, palette_generation, UiAppearance};
 use crate::{palette, palette_semantic_epoch, Rgb, ThemeMode, TradingPalette};
 
 /// Espacement standard stack (publishers + executor).
@@ -23,14 +23,12 @@ const THEME_DARK: u8 = 2;
 
 static LAST_APPLIED_THEME: AtomicU8 = AtomicU8::new(THEME_UNKNOWN);
 static LAST_APPLIED_PALETTE_GENERATION: AtomicU32 = AtomicU32::new(u32::MAX);
-/// Dernière lecture OS non ambiguë — quand `system_theme()` est `None` un frame sur deux (macOS).
-static LAST_KNOWN_OS_THEME: AtomicU8 = AtomicU8::new(THEME_UNKNOWN);
+/// Même cadence que la sonde du référentiel — pas de lecture OS à chaque frame.
+const SYSTEM_PROBE_MIN_MS: u128 = 350;
+const SYSTEM_CONFIRM_PROBES: u32 = 2;
+static LAST_SYSTEM_PROBE_MS: AtomicU32 = AtomicU32::new(0);
+static SYSTEM_PROBE_ORIGIN: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
 
-/// Bascule apply seulement si l’OS annonce le nouveau mode N frames d’affilée (macOS instable).
-const OS_THEME_ADOPT_STABLE_FRAMES: u32 = 8;
-
-static OS_ADOPT_CANDIDATE: AtomicU8 = AtomicU8::new(THEME_UNKNOWN);
-static OS_ADOPT_STREAK: AtomicU32 = AtomicU32::new(0);
 
 fn encode_theme_mode(mode: ThemeMode) -> u8 {
     if mode == ThemeMode::Dark {
@@ -57,23 +55,6 @@ pub fn color_alpha(rgb: Rgb, alpha: u8) -> egui::Color32 {
     egui::Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), alpha)
 }
 
-fn env_theme_override() -> Option<ThemeMode> {
-    match std::env::var("AL_UI_THEME")
-        .ok()
-        .map(|v| v.trim().to_ascii_lowercase())
-        .as_deref()
-    {
-        Some("dark") => Some(ThemeMode::Dark),
-        Some("light") => Some(ThemeMode::Light),
-        _ => None,
-    }
-}
-
-fn cached_env_theme() -> Option<ThemeMode> {
-    static CACHE: OnceLock<Option<ThemeMode>> = OnceLock::new();
-    *CACHE.get_or_init(env_theme_override)
-}
-
 fn os_theme_mode(ctx: &egui::Context) -> Option<ThemeMode> {
     ctx.system_theme().map(|theme| match theme {
         egui::Theme::Dark => ThemeMode::Dark,
@@ -81,72 +62,105 @@ fn os_theme_mode(ctx: &egui::Context) -> Option<ThemeMode> {
     })
 }
 
-/// macOS renvoie parfois `system_theme() == None` un frame sur deux — ne pas casser le debounce.
-fn os_theme_mode_stable(ctx: &egui::Context) -> Option<ThemeMode> {
-    if let Some(os) = os_theme_mode(ctx) {
-        return Some(os);
-    }
-    decode_theme_mode(LAST_KNOWN_OS_THEME.load(Ordering::Relaxed)).or_else(|| {
-        decode_theme_mode(LAST_APPLIED_THEME.load(Ordering::Relaxed))
-    })
+/// `appearance: system` seulement. Deux sondes identiques (~350 ms) avant une bascule,
+/// pour ignorer un `system_theme` macOS d’un seul tick. Pas de lecture à chaque frame.
+struct SystemLatch {
+    applied: u8,
+    candidate: u8,
+    hits: u32,
 }
 
-/// Thème OS via egui (`AL_UI_THEME` = override explicite).
-pub fn detect_theme_mode(ctx: &egui::Context) -> Option<ThemeMode> {
-    cached_env_theme().or_else(|| os_theme_mode(ctx))
-}
-
-/// Seul chemin pour **changer** le thème (`apply_system_visuals`).
-fn resolve_theme_for_apply(ctx: &egui::Context) -> ThemeMode {
-    if let Some(mode) = cached_env_theme() {
-        OS_ADOPT_CANDIDATE.store(THEME_UNKNOWN, Ordering::Relaxed);
-        OS_ADOPT_STREAK.store(0, Ordering::Relaxed);
-        return mode;
-    }
-
-    let applied_enc = LAST_APPLIED_THEME.load(Ordering::Relaxed);
-    let applied = decode_theme_mode(applied_enc);
-
-    let Some(os) = os_theme_mode_stable(ctx) else {
-        return decode_theme_mode(LAST_KNOWN_OS_THEME.load(Ordering::Relaxed))
-            .or(applied)
-            .unwrap_or(ThemeMode::Light);
-    };
-
-    let Some(applied) = applied else {
-        // Boot : ne pas suivre `os` frame à frame (macOS peut osciller) — même debounce qu’en bascule.
-        return debounce_os_adopt(os, ThemeMode::Light);
-    };
-
-    let applied_enc = encode_theme_mode(applied);
-    let os_enc = encode_theme_mode(os);
-    if os_enc == applied_enc {
-        OS_ADOPT_CANDIDATE.store(THEME_UNKNOWN, Ordering::Relaxed);
-        OS_ADOPT_STREAK.store(0, Ordering::Relaxed);
-        LAST_KNOWN_OS_THEME.store(applied_enc, Ordering::Relaxed);
-        return applied;
-    }
-
-    debounce_os_adopt(os, applied)
-}
-
-/// Adopte `os` seulement après [`OS_THEME_ADOPT_STABLE_FRAMES`] lectures identiques.
-fn debounce_os_adopt(os: ThemeMode, hold: ThemeMode) -> ThemeMode {
-    let os_enc = encode_theme_mode(os);
-    let cand = OS_ADOPT_CANDIDATE.load(Ordering::Relaxed);
-    if cand == os_enc {
-        let streak = OS_ADOPT_STREAK.fetch_add(1, Ordering::Relaxed) + 1;
-        if streak >= OS_THEME_ADOPT_STABLE_FRAMES {
-            OS_ADOPT_STREAK.store(0, Ordering::Relaxed);
-            OS_ADOPT_CANDIDATE.store(THEME_UNKNOWN, Ordering::Relaxed);
-            LAST_KNOWN_OS_THEME.store(os_enc, Ordering::Relaxed);
-            return os;
+impl SystemLatch {
+    const fn new() -> Self {
+        Self {
+            applied: THEME_UNKNOWN,
+            candidate: THEME_UNKNOWN,
+            hits: 0,
         }
-    } else {
-        OS_ADOPT_CANDIDATE.store(os_enc, Ordering::Relaxed);
-        OS_ADOPT_STREAK.store(1, Ordering::Relaxed);
     }
-    decode_theme_mode(LAST_KNOWN_OS_THEME.load(Ordering::Relaxed)).unwrap_or(hold)
+
+    fn observe(&mut self, os: Option<ThemeMode>) -> Option<ThemeMode> {
+        let Some(os) = os else {
+            return decode_theme_mode(self.applied);
+        };
+        let enc = encode_theme_mode(os);
+        if self.applied == THEME_UNKNOWN {
+            self.applied = enc;
+            self.candidate = THEME_UNKNOWN;
+            self.hits = 0;
+            return Some(os);
+        }
+        if enc == self.applied {
+            self.candidate = THEME_UNKNOWN;
+            self.hits = 0;
+            return decode_theme_mode(self.applied);
+        }
+        if self.candidate == enc {
+            self.hits = self.hits.saturating_add(1);
+        } else {
+            self.candidate = enc;
+            self.hits = 1;
+        }
+        if self.hits >= SYSTEM_CONFIRM_PROBES {
+            self.applied = enc;
+            self.candidate = THEME_UNKNOWN;
+            self.hits = 0;
+            return Some(os);
+        }
+        decode_theme_mode(self.applied)
+    }
+}
+
+static SYSTEM_LATCH: std::sync::Mutex<SystemLatch> = std::sync::Mutex::new(SystemLatch::new());
+
+fn system_probe_due(force: bool) -> bool {
+    if force {
+        return true;
+    }
+    let origin = SYSTEM_PROBE_ORIGIN.get_or_init(Instant::now);
+    let elapsed = origin.elapsed().as_millis().min(u128::from(u32::MAX)) as u32;
+    let last = LAST_SYSTEM_PROBE_MS.load(Ordering::Relaxed);
+    u128::from(elapsed.saturating_sub(last)) >= SYSTEM_PROBE_MIN_MS
+}
+
+fn mark_system_probe() {
+    let origin = SYSTEM_PROBE_ORIGIN.get_or_init(Instant::now);
+    let elapsed = origin.elapsed().as_millis().min(u128::from(u32::MAX)) as u32;
+    LAST_SYSTEM_PROBE_MS.store(elapsed, Ordering::Relaxed);
+}
+
+fn applied_mode() -> Option<ThemeMode> {
+    decode_theme_mode(LAST_APPLIED_THEME.load(Ordering::Relaxed))
+}
+
+fn publish_mode(mode: ThemeMode) {
+    LAST_APPLIED_THEME.store(encode_theme_mode(mode), Ordering::Relaxed);
+}
+
+/// Mode effectif. `dark` / `light` viennent du référentiel. `system` ne lit l’OS
+/// que sur la fenêtre racine, au plus toutes les 350 ms.
+fn resolve_mode(ctx: &egui::Context) -> ThemeMode {
+    match palette_config::appearance() {
+        UiAppearance::Dark => ThemeMode::Dark,
+        UiAppearance::Light => ThemeMode::Light,
+        UiAppearance::System => resolve_system_mode(ctx),
+    }
+}
+
+fn resolve_system_mode(ctx: &egui::Context) -> ThemeMode {
+    let known = applied_mode();
+    if ctx.viewport_id() != egui::ViewportId::ROOT {
+        return known.unwrap_or(ThemeMode::Light);
+    }
+    if !system_probe_due(known.is_none()) {
+        return known.unwrap_or(ThemeMode::Light);
+    }
+    mark_system_probe();
+    let mut latch = SYSTEM_LATCH.lock().unwrap_or_else(|err| err.into_inner());
+    latch
+        .observe(os_theme_mode(ctx))
+        .or(known)
+        .unwrap_or(ThemeMode::Light)
 }
 
 /// Thème courant pour peindre — aligné sur les visuals egui déjà appliqués ce frame.
@@ -168,19 +182,16 @@ pub fn ui_color_cache_key(ctx: &egui::Context) -> UiColorCacheKey {
     }
 }
 
-/// Thème pour peindre (`ui_palette_ui`, caches couleurs) — aligné sur le dernier `apply_system_visuals`,
-/// pas sur `visuals.dark_mode` seul (macOS peut osciller frame à frame avant debounce apply).
+/// Thème pour peindre — le mode épinglé depuis `ui_palette.json` (`appearance`).
 pub fn theme_mode_ctx(_ctx: &egui::Context) -> ThemeMode {
-    if let Some(mode) = cached_env_theme() {
+    if let Some(mode) = applied_mode() {
         return mode;
     }
-    if let Some(mode) = decode_theme_mode(LAST_APPLIED_THEME.load(Ordering::Relaxed)) {
-        return mode;
+    match palette_config::appearance() {
+        UiAppearance::Dark => ThemeMode::Dark,
+        UiAppearance::Light => ThemeMode::Light,
+        UiAppearance::System => ThemeMode::Light,
     }
-    if let Some(mode) = decode_theme_mode(LAST_KNOWN_OS_THEME.load(Ordering::Relaxed)) {
-        return mode;
-    }
-    ThemeMode::Light
 }
 
 pub fn theme_mode_ui(ui: &egui::Ui) -> ThemeMode {
@@ -229,16 +240,10 @@ pub fn visuals_from_palette(mode: ThemeMode, trading: TradingPalette) -> egui::V
 
 /// Thème déjà commité par `apply_system_visuals` (stable pour fond viewport WGPU).
 pub fn applied_theme_mode() -> ThemeMode {
-    if let Some(mode) = cached_env_theme() {
-        return mode;
-    }
-    if let Some(mode) = decode_theme_mode(LAST_APPLIED_THEME.load(Ordering::Relaxed)) {
-        return mode;
-    }
-    if let Some(mode) = decode_theme_mode(LAST_KNOWN_OS_THEME.load(Ordering::Relaxed)) {
-        return mode;
-    }
-    ThemeMode::Light
+    applied_mode().unwrap_or_else(|| match palette_config::appearance() {
+        UiAppearance::Dark => ThemeMode::Dark,
+        UiAppearance::Light | UiAppearance::System => ThemeMode::Light,
+    })
 }
 
 /// Fond viewport stack — palette appliquée, pas `visuals` egui (peut osciller sur macOS).
@@ -276,28 +281,49 @@ pub fn apply_system_visuals(ctx: &egui::Context) {
     apply_system_visuals_inner(ctx);
 }
 
+fn egui_theme_of(mode: ThemeMode) -> egui::Theme {
+    match mode {
+        ThemeMode::Dark => egui::Theme::Dark,
+        ThemeMode::Light => egui::Theme::Light,
+    }
+}
+
+/// Les deux slots reçoivent la palette du référentiel. Le gris egui par défaut ne reste pas en réserve.
+fn install_stack_styles(ctx: &egui::Context) {
+    ctx.set_visuals_of(
+        egui::Theme::Dark,
+        visuals_from_palette(ThemeMode::Dark, palette(ThemeMode::Dark)),
+    );
+    ctx.set_visuals_of(
+        egui::Theme::Light,
+        visuals_from_palette(ThemeMode::Light, palette(ThemeMode::Light)),
+    );
+    ctx.all_styles_mut(|style| {
+        style.spacing.item_spacing = ITEM_SPACING;
+        style.spacing.button_padding = BUTTON_PADDING;
+    });
+}
+
+fn pin_egui_theme(ctx: &egui::Context, mode: ThemeMode) {
+    let pref = egui::ThemePreference::from(egui_theme_of(mode));
+    if ctx.options(|opt| opt.theme_preference) != pref {
+        ctx.set_theme(pref);
+    }
+}
+
 fn apply_system_visuals_inner(ctx: &egui::Context) {
     if apply_already_ran_this_frame(ctx) {
         return;
     }
-    crate::palette_config::refresh_if_palette_referential_changed();
-    let mode = resolve_theme_for_apply(ctx);
-    let encoded = encode_theme_mode(mode);
+    palette_config::refresh_if_palette_referential_changed();
+    let mode = resolve_mode(ctx);
+    publish_mode(mode);
     let generation = palette_generation();
-    let prev_theme = LAST_APPLIED_THEME.load(Ordering::Relaxed);
-    let prev_gen = LAST_APPLIED_PALETTE_GENERATION.load(Ordering::Relaxed);
-    // Ne pas comparer `visuals.dark_mode` : sur macOS il peut osciller frame à frame alors que
-    // `resolve_theme_for_apply` est stable — re-set_visuals à chaque frame = scintillement fenêtre.
-    if prev_theme == encoded && prev_gen == generation && prev_theme != THEME_UNKNOWN {
-        return;
+    if LAST_APPLIED_PALETTE_GENERATION.load(Ordering::Relaxed) != generation {
+        install_stack_styles(ctx);
+        LAST_APPLIED_PALETTE_GENERATION.store(generation, Ordering::Relaxed);
     }
-    LAST_APPLIED_THEME.store(encoded, Ordering::Relaxed);
-    LAST_APPLIED_PALETTE_GENERATION.store(generation, Ordering::Relaxed);
-    ctx.set_visuals(visuals_from_palette(mode, palette(mode)));
-    let mut style = (*ctx.style()).clone();
-    style.spacing.item_spacing = ITEM_SPACING;
-    style.spacing.button_padding = BUTTON_PADDING;
-    ctx.set_style(style);
+    pin_egui_theme(ctx, mode);
 }
 
 /// Fond unifié panneaux top (toolbar + bandeaux) — palette stack, pas le clear viewport (noir).
@@ -390,4 +416,45 @@ pub fn show_modal_scrim(ctx: &egui::Context) {
             ui.set_min_size(rect.size());
             ui.allocate_rect(rect, egui::Sense::click());
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::SystemLatch;
+    use crate::palette_config::parse_appearance;
+    use crate::ThemeMode;
+    use crate::palette_config::UiAppearance;
+
+    #[test]
+    fn appearance_values() {
+        assert_eq!(parse_appearance("system").unwrap(), UiAppearance::System);
+        assert_eq!(parse_appearance(" Dark ").unwrap(), UiAppearance::Dark);
+        assert_eq!(parse_appearance("light").unwrap(), UiAppearance::Light);
+        assert!(parse_appearance("auto").is_err());
+    }
+
+    #[test]
+    fn system_latch_ignores_a_single_glitch() {
+        let mut latch = SystemLatch::new();
+        assert_eq!(latch.observe(None), None);
+        assert_eq!(latch.observe(Some(ThemeMode::Dark)), Some(ThemeMode::Dark));
+        assert_eq!(latch.observe(Some(ThemeMode::Light)), Some(ThemeMode::Dark));
+        assert_eq!(latch.observe(None), Some(ThemeMode::Dark));
+        assert_eq!(latch.observe(Some(ThemeMode::Light)), Some(ThemeMode::Light));
+    }
+
+    #[test]
+    fn egui_slot_roundtrip_keeps_fill_and_text() {
+        let ctx = egui::Context::default();
+        let fill = egui::Color32::from_rgb(1, 2, 3);
+        let text = egui::Color32::from_rgb(4, 5, 6);
+        let mut visuals = egui::Visuals::dark();
+        visuals.window_fill = fill;
+        visuals.override_text_color = Some(text);
+        ctx.set_visuals_of(egui::Theme::Dark, visuals);
+        ctx.set_theme(egui::Theme::Dark);
+        let got = ctx.style_of(egui::Theme::Dark);
+        assert_eq!(got.visuals.window_fill, fill);
+        assert_eq!(got.visuals.override_text_color, Some(text));
+    }
 }

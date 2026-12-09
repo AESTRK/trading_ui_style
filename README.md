@@ -42,7 +42,7 @@ Bibliothèque de style commune consommée par les applications Rust (`orderbook`
 | `TradingPalette`, `ThemeMode`, `palette(mode)` | Couleurs fenêtre **clair / sombre** (référentiel `themes.dark` / `themes.light`) |
 | `run_native` | **Seul** chemin d’`apply` thème sur la fenêtre principale (wrapper `StackClearColorApp`) |
 | `apply_viewport_theme` | Viewports secondaires (`show_viewport_immediate`, config, logs) — **pas** dans `App::update` |
-| `theme_mode_ctx` | Thème OS debouncé ; peinture = dernier apply ; fond viewport = palette appliquée ; `AL_UI_THEME` force clair/sombre |
+| `theme_mode_ctx` | Mode `appearance` du référentiel (`system` \| `dark` \| `light`) ; fond viewport = palette appliquée |
 | `buy_green()`, `sell_red()`, `banner_*`, … | Sémantique chargée depuis `ui_palette.json` |
 | `UiPalette`, `ui_palette_ctx`, `ui_palette_ui` | Palette egui unique (toutes les GUIs) |
 | `chart_colors` | Courbes Risk / klines / PnL (`exposure_scope_plot_colors`, `PNL_REALIZED`, …) |

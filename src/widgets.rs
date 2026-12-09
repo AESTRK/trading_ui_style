@@ -4,8 +4,12 @@ use egui::{
     Color32, CursorIcon, FontId, Pos2, Rect, Response, Sense, Shape, Stroke, Ui, Vec2,
 };
 
-use crate::egui_theme::color;
+use crate::egui_theme::{color, theme_mode_ui};
 use crate::{buy_green, palette, ThemeMode};
+
+fn stack_mode(ui: &Ui) -> ThemeMode {
+    theme_mode_ui(ui)
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SideAccent {
@@ -15,11 +19,7 @@ pub enum SideAccent {
 
 /// Trait de contour pour widgets interactifs (case à cocher, flèche combo).
 pub fn widget_stroke(ui: &Ui, width: f32) -> Stroke {
-    let mode = if ui.visuals().dark_mode {
-        ThemeMode::Dark
-    } else {
-        ThemeMode::Light
-    };
+    let mode = stack_mode(ui);
     Stroke::new(width, color(palette(mode).text))
 }
 
@@ -110,11 +110,7 @@ pub fn draw_pending_ring(ui: &Ui, rect: Rect, stroke_color: Color32) {
 
 fn paint_checkbox(ui: &Ui, rect: Rect, checked: bool, enabled: bool, highlight: bool) {
     let box_rect = rect.shrink(3.0);
-    let mode = if ui.visuals().dark_mode {
-        ThemeMode::Dark
-    } else {
-        ThemeMode::Light
-    };
+    let mode = stack_mode(ui);
     let p = palette(mode);
     let stroke_color = if enabled {
         widget_stroke(ui, 1.0).color
@@ -122,7 +118,7 @@ fn paint_checkbox(ui: &Ui, rect: Rect, checked: bool, enabled: bool, highlight: 
         ui.visuals().weak_text_color()
     };
     let fill = if checked {
-        color(p.selection_bg).gamma_multiply(if ui.visuals().dark_mode { 0.55 } else { 0.35 })
+        color(p.selection_bg).gamma_multiply(if mode == ThemeMode::Dark { 0.55 } else { 0.35 })
     } else {
         Color32::TRANSPARENT
     };
@@ -187,11 +183,7 @@ pub fn side_toggle_button(
     order_allowed: bool,
     label: &str,
 ) -> Response {
-    let mode = if ui.visuals().dark_mode {
-        ThemeMode::Dark
-    } else {
-        ThemeMode::Light
-    };
+    let mode = stack_mode(ui);
     let p = palette(mode);
     let accent = color(match side {
         SideAccent::Buy => p.buy,
@@ -267,12 +259,7 @@ pub fn side_toggle_button(
 /// Bouton de sélection — distinct visuellement d'un état « publié » (vert).
 pub fn selection_button(ui: &mut Ui, selected: bool, choose_label: &str) -> Response {
     if selected {
-        let mode = if ui.visuals().dark_mode {
-            ThemeMode::Dark
-        } else {
-            ThemeMode::Light
-        };
-        let mark = color(palette(mode).text);
+        let mark = color(palette(stack_mode(ui)).text);
         ui.horizontal(|ui| {
             let (rect, _) = ui.allocate_exact_size(Vec2::new(14.0, 14.0), Sense::hover());
             draw_arrow_right(ui, rect, mark);
