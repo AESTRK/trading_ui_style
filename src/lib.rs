@@ -48,6 +48,7 @@ pub use widgets::{checkbox, checkbox_readonly, checkbox_row, selection_button, s
 pub use launcher::{
     hide_dock_requested, prepare_native_options, run_native,
 };
+pub use egui_theme::apply_viewport_theme;
 
 pub use banner::{
     feed_banner_blink_alert, issue_strip_blink_enabled, request_repaint_for_issue_blink, FeedBanner,
@@ -57,8 +58,9 @@ pub use banner_dismiss::{
 };
 pub use gui_refresh::{
     chartboard_repaint_ms, klines_repaint_ms, live_repaint_ms, manual_probe_status_ms,
-    manual_probe_step_ms, orders_fast_poll_ms, portfolio_repaint_ms, schedule_gui_refresh,
-    schedule_gui_refresh_ms, statics_instrument_map_repaint_ms, supervision_repaint_ms,
+    manual_probe_step_ms, orders_fast_poll_ms, portfolio_repaint_ms, portfolio_repaint_ms_for_app,
+    schedule_gui_refresh, schedule_gui_refresh_for_app, schedule_gui_refresh_ms,
+    statics_instrument_map_repaint_ms, supervision_repaint_ms,
     trading_tier_ms, GuiRefreshTier,
 };
 pub use app_issues::{

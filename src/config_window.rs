@@ -236,7 +236,7 @@ pub fn show_config_viewport_with_id_sized(
         viewport_id,
         resizable_viewport_builder(ctx, viewport_id, title, default_size),
         |ctx, _class| {
-            egui_theme::apply_system_visuals(ctx);
+            egui_theme::apply_viewport_theme(ctx);
             egui_theme::show_central_panel(ctx, |ui| {
                 ui.heading("Configuration");
                 ui.separator();

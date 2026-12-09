@@ -13,6 +13,19 @@ pub fn schedule_gui_refresh(
     ctx.request_repaint_after(repaint_after_duration(ms));
 }
 
+/// Repaint selon `gui_refresh_tiers.json` pour l’app (source unique Config Manager).
+pub fn schedule_gui_refresh_for_app(
+    ctx: &egui::Context,
+    app_id: &str,
+    persist_ui_refresh_ms: u64,
+) {
+    schedule_gui_refresh(
+        ctx,
+        app_runtime::gui_refresh_tier_for_app(app_id),
+        persist_ui_refresh_ms,
+    );
+}
+
 pub fn schedule_gui_refresh_ms(ctx: &egui::Context, ms: u64) {
     ctx.request_repaint_after(repaint_after_duration(ms));
 }
@@ -34,7 +47,16 @@ pub fn supervision_repaint_ms(persist_ui_refresh_ms: u64) -> u64 {
 }
 
 pub fn portfolio_repaint_ms(ws_live: bool, ui_refresh_ms: u64, hub_tick_ms: u64) -> u64 {
-    let ui = resolve_ui_refresh_ms(GuiRefreshTier::Desk, ui_refresh_ms);
+    portfolio_repaint_ms_for_app("portfolio", ws_live, ui_refresh_ms, hub_tick_ms)
+}
+
+pub fn portfolio_repaint_ms_for_app(
+    app_id: &str,
+    ws_live: bool,
+    ui_refresh_ms: u64,
+    hub_tick_ms: u64,
+) -> u64 {
+    let ui = resolve_ui_refresh_ms(app_runtime::gui_refresh_tier_for_app(app_id), ui_refresh_ms);
     if ws_live {
         resolve_hub_tick_ms(hub_tick_ms, ui)
     } else {

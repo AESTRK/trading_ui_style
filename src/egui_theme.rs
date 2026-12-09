@@ -266,7 +266,17 @@ fn apply_already_ran_this_frame(ctx: &egui::Context) -> bool {
     })
 }
 
+/// Fenêtre principale : uniquement via [`crate::run_native`] (`StackClearColorApp`).
+/// Viewports secondaires : [`apply_viewport_theme`].
+pub fn apply_viewport_theme(ctx: &egui::Context) {
+    apply_system_visuals_inner(ctx);
+}
+
 pub fn apply_system_visuals(ctx: &egui::Context) {
+    apply_system_visuals_inner(ctx);
+}
+
+fn apply_system_visuals_inner(ctx: &egui::Context) {
     if apply_already_ran_this_frame(ctx) {
         return;
     }

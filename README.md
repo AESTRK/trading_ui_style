@@ -40,7 +40,9 @@ Bibliothèque de style commune consommée par les applications Rust (`orderbook`
 | Export | Description |
 |--------|-------------|
 | `TradingPalette`, `ThemeMode`, `palette(mode)` | Couleurs fenêtre **clair / sombre** (référentiel `themes.dark` / `themes.light`) |
-| `egui_theme::apply_system_visuals`, `theme_mode_ctx` | Thème OS debouncé ; peinture = dernier apply (`LAST_APPLIED`) ; fond viewport = palette appliquée ; `AL_UI_THEME` force clair/sombre |
+| `run_native` | **Seul** chemin d’`apply` thème sur la fenêtre principale (wrapper `StackClearColorApp`) |
+| `apply_viewport_theme` | Viewports secondaires (`show_viewport_immediate`, config, logs) — **pas** dans `App::update` |
+| `theme_mode_ctx` | Thème OS debouncé ; peinture = dernier apply ; fond viewport = palette appliquée ; `AL_UI_THEME` force clair/sombre |
 | `buy_green()`, `sell_red()`, `banner_*`, … | Sémantique chargée depuis `ui_palette.json` |
 | `UiPalette`, `ui_palette_ctx`, `ui_palette_ui` | Palette egui unique (toutes les GUIs) |
 | `chart_colors` | Courbes Risk / klines / PnL (`exposure_scope_plot_colors`, `PNL_REALIZED`, …) |
@@ -77,12 +79,11 @@ trading_ui_style::run_native(
             .with_title(APP_TITLE),
         ..Default::default()
     },
-    Box::new(|cc| {
-        egui_theme::apply_system_visuals(&cc.egui_ctx);
-        Ok(Box::new(MyApp::new()))
-    }),
+    Box::new(|_cc| Ok(Box::new(MyApp::new()))),
 )?;
 ```
+
+Contrôle CI : `python3 config/scripts/verify_gui_theme_apply_policy.py` — interdit `apply_system_visuals` hors `trading_ui_style` (launcher + viewports `apply_viewport_theme`).
 
 Aucune dépendance `winit` supplémentaire dans l'app : elle est portée par `trading_ui_style` (feature `launcher`, activée par défaut).
 
