@@ -7,7 +7,8 @@ use std::time::{Duration, Instant};
 
 use app_runtime::export_db::{
     default_import_browse_dir, format_bytes_human, new_sink, run_cache_export_with_progress,
-    run_cache_import, suggest_archive_path, target_for_app, CacheTarget, DbExportProgress,
+    run_cache_import_with_progress, suggest_archive_path, target_for_app, CacheTarget,
+    DbExportProgress,
     DbJobOutcome, ExportProgressSink,
 };
 use egui::{self, mutex::Mutex, Context};
@@ -212,9 +213,13 @@ fn start_db_import(ctx: &Context, app_id: &str, target: CacheTarget) {
     let (backup, restart) = with_persist(ctx, app_id, |s| {
         (s.backup_before_import, s.restart_after_import)
     });
+    let progress = new_sink();
     let root = app_runtime::export_db::cache_root_for(&target);
+    with_persist(ctx, app_id, |s| {
+        s.db_export_progress = Some(progress.clone());
+    });
     spawn_db_job(ctx, app_id, move || {
-        run_cache_import(target, root, archive, backup, restart)
+        run_cache_import_with_progress(target, root, archive, backup, restart, Some(progress))
     });
 }
 
@@ -225,13 +230,21 @@ fn spawn_db_job(ctx: &Context, app_id: &str, work: impl FnOnce() -> DbJobOutcome
         s.job_rx = Some(rx);
         s.notice = Some("Export / import DB en cours…".into());
     });
-    thread::Builder::new()
+    if thread::Builder::new()
         .name(format!("stack-export-{app_id}"))
         .spawn(move || {
             let outcome = work();
             let _ = tx.send(outcome);
         })
-        .ok();
+        .is_err()
+    {
+        with_persist(ctx, app_id, |s| {
+            s.busy = false;
+            s.job_rx = None;
+            s.db_export_progress = None;
+            s.notice = Some("Export / import DB échoué : impossible de démarrer le thread.".into());
+        });
+    }
 }
 
 fn poll_job(state: &mut StackExportMenuPersist, menu_app_id: &str) {
@@ -254,8 +267,11 @@ fn poll_job(state: &mut StackExportMenuPersist, menu_app_id: &str) {
             let deliver_app = outcome
                 .deliver_app_id
                 .as_deref()
-                .unwrap_or(menu_app_id);
-            let _ = app_runtime::deliver_export_outputs(deliver_app, &[&path]);
+                .unwrap_or(menu_app_id)
+                .to_string();
+            std::thread::spawn(move || {
+                let _ = app_runtime::deliver_export_outputs(&deliver_app, &[path.as_path()]);
+            });
         }
     }
 }
@@ -320,11 +336,15 @@ fn show_notice_window(ctx: &Context, app_id: &str) {
     }
 }
 
-fn paint_db_export_progress(ui: &mut egui::Ui, p: &DbExportProgress) {
+/// Barre de progression Export / import DB (apps stack + hub `database_management`).
+pub fn paint_db_export_progress(ui: &mut egui::Ui, p: &DbExportProgress) {
     let phase_label = match p.phase.as_str() {
         "scan" => "Inventaire du cache",
         "archive" => "Archivage tar",
         "finish" => "Finalisation gzip",
+        "import_manifest" => "Lecture manifeste",
+        "import_extract" => "Extraction archive",
+        "import_activate" => "Activation du cache",
         other => other,
     };
     ui.label(phase_label);
@@ -337,7 +357,7 @@ fn paint_db_export_progress(ui: &mut egui::Ui, p: &DbExportProgress) {
             ));
             ui.add(egui::ProgressBar::new(0.0).animate(true));
         }
-        "archive" => {
+        "archive" | "import_extract" => {
             ui.label(format!(
                 "{} / {} fichiers · {} / {}",
                 p.files_done,
@@ -345,12 +365,21 @@ fn paint_db_export_progress(ui: &mut egui::Ui, p: &DbExportProgress) {
                 format_bytes_human(p.bytes_done),
                 format_bytes_human(p.bytes_total)
             ));
-            let frac = if p.files_total > 0 {
-                (p.files_done as f32 / p.files_total as f32).clamp(0.0, 1.0)
+            let frac_files = if p.files_total > 0 {
+                p.files_done as f32 / p.files_total as f32
             } else {
                 0.0
             };
+            let frac_bytes = if p.bytes_total > 0 {
+                p.bytes_done as f32 / p.bytes_total as f32
+            } else {
+                0.0
+            };
+            let frac = frac_files.max(frac_bytes).clamp(0.0, 1.0);
             ui.add(egui::ProgressBar::new(frac).show_percentage());
+        }
+        "import_manifest" | "import_activate" => {
+            ui.add(egui::ProgressBar::new(0.0).animate(true));
         }
         "finish" => {
             ui.add(egui::ProgressBar::new(0.0).animate(true));

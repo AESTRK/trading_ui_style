@@ -24,8 +24,9 @@ pub mod widgets;
 
 pub use stack_panel::{show_feed_status_strip_panel, show_stack_aux_top_panel, show_stack_strip_panel};
 pub use stack_export_menu::{
-    draw_export_menu, if_spreadsheet_export_triggered, poll_stack_export_menu,
-    spreadsheet_export_hook, take_spreadsheet_export_trigger, ExportToolbarHook, SpreadsheetExport,
+    draw_export_menu, if_spreadsheet_export_triggered, paint_db_export_progress,
+    poll_stack_export_menu, spreadsheet_export_hook, take_spreadsheet_export_trigger,
+    ExportToolbarHook, SpreadsheetExport,
 };
 pub use stack_refresh_menu::{
     draw_refresh_menu, if_refresh_triggered, set_refresh_app_code, take_refresh_app_code,
