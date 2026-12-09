@@ -41,6 +41,8 @@ Bibliothèque de style commune consommée par les applications Rust (`orderbook`
 | `TradingPalette`, `LIGHT_PALETTE`, `DARK_PALETTE` | Couleurs thème (buy, sell, mid, widgets…) |
 | `ThemeMode`, `palette()` | Sélection clair / sombre |
 | `Rgb`, `BUY_GREEN`, `SELL_RED`, `MID_BLUE` | Couleurs de base |
+| `UiPalette`, `ui_palette_ctx`, `ui_palette_ui` | Palette egui unique (toutes les GUIs) |
+| `chart_colors` | Courbes Risk / klines / PnL (`exposure_scope_plot_colors`, `PNL_REALIZED`, …) |
 | `TEXT_SIZES` | Tailles de police standardisées |
 | `format_pct`, `format_eur_compact`, `format_volume_compact` | Formatters |
 | `pct_rgb` | Couleur conditionnelle selon variation |

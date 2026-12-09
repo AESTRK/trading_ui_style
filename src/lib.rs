@@ -1,4 +1,5 @@
 pub mod app_issues;
+pub mod chart_colors;
 pub mod banner;
 pub mod banner_dismiss;
 pub mod config_window;
@@ -14,6 +15,7 @@ pub mod stack_export_menu;
 pub mod stack_refresh_menu;
 pub mod stack_panel;
 pub mod table_state;
+pub mod ui_palette;
 pub mod toolbar;
 pub mod workspace_tabs;
 
@@ -126,16 +128,25 @@ pub struct TradingTextSizes {
     pub status: f32,
 }
 
-pub const BUY_GREEN: Rgb = Rgb::new(0, 170, 80);
+/// Vert achat (canal B bas — évite le bleu-vert à l’écran, surtout en mode clair).
+pub const BUY_GREEN: Rgb = Rgb::new(0, 176, 44);
 pub const SELL_RED: Rgb = Rgb::new(220, 45, 65);
 pub const MID_BLUE: Rgb = Rgb::new(60, 130, 255);
 pub const WARNING_YELLOW: Rgb = Rgb::new(220, 160, 20);
+/// Surlignage ligne ordre « nouveau » (table orders).
+pub const ORDER_NEW_HIGHLIGHT: Rgb = Rgb::new(88, 166, 255);
 
+pub use chart_colors::{
+    exposure_chart_colors, exposure_chart_rgb, exposure_scope_plot_colors,
+    klines_gap_skip_memory, pnl_unrealized_fill_rgb, ExposureChartRgb, ExposureScopePlotColors,
+    PNL_REALIZED, PNL_UNREALIZED_LINE,
+};
 pub use table_state::{
     enabled_row_fill, off_only_row_fill, on_off_cell, state_chip_tint, state_row_tint,
     statics_stable_row_fill, trading_control_row_fill, StateTableCell, TABLE_STATE_CHIP_FILL,
     TABLE_STATE_ROW_FILL,
 };
+pub use ui_palette::{ui_palette_ctx, ui_palette_mode, ui_palette_ui, UiPalette};
 
 pub const TEXT_SIZES: TradingTextSizes = TradingTextSizes {
     toolbar: 12.0,

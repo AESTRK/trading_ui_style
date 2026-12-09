@@ -95,7 +95,7 @@ fn allocate_banner_row(ui: &mut egui::Ui, height: f32, content: impl FnOnce(&mut
     );
 }
 
-pub const BANNER_NETWORK_OK: Rgb = Rgb::new(23, 92, 211);
+pub const BANNER_NETWORK_OK: Rgb = Rgb::new(15, 98, 224);
 pub const BANNER_NETWORK_ALERT: Rgb = Rgb::new(217, 45, 32);
 pub const BANNER_RESOLVED: Rgb = Rgb::new(28, 140, 72);
 pub const BANNER_CARNETS_WARN: Rgb = Rgb::new(220, 145, 0);

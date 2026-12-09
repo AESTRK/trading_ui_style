@@ -5,7 +5,7 @@ use egui::Color32;
 
 /// Fond ligne (vert / rouge léger).
 pub const TABLE_STATE_ROW_FILL: f32 = 0.34;
-/// Pastille cellule ON/OFF (ligne sans fond vert — évite double teinte « pastel »).
+/// Pastille cellule ON/OFF.
 pub const TABLE_STATE_CHIP_FILL: f32 = 0.55;
 
 #[derive(Debug, Clone)]
