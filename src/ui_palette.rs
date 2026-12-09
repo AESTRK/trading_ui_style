@@ -72,7 +72,7 @@ pub fn ui_palette_mode(mode: ThemeMode) -> UiPalette {
 }
 
 pub fn ui_palette_ctx(ctx: &egui::Context) -> UiPalette {
-    crate::palette_config::refresh_if_suite_persist_changed();
+    crate::palette_config::refresh_if_palette_referential_changed();
     let mode = theme_mode_ctx(ctx);
     ui_palette_mode(mode)
 }

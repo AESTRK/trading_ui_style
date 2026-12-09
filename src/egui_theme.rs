@@ -152,8 +152,13 @@ pub fn ui_color_cache_key(ctx: &egui::Context) -> UiColorCacheKey {
     }
 }
 
+/// Thème pour peindre (`ui_palette_ui`, caches couleurs) — aligné sur le dernier `apply_system_visuals`,
+/// pas sur `visuals.dark_mode` seul (macOS peut osciller frame à frame avant debounce apply).
 pub fn theme_mode_ctx(ctx: &egui::Context) -> ThemeMode {
     if let Some(mode) = cached_env_theme() {
+        return mode;
+    }
+    if let Some(mode) = decode_theme_mode(LAST_APPLIED_THEME.load(Ordering::Relaxed)) {
         return mode;
     }
     if ctx.style().visuals.dark_mode {
@@ -213,7 +218,7 @@ pub fn stack_clear_color(visuals: &egui::Visuals) -> [f32; 4] {
 }
 
 pub fn apply_system_visuals(ctx: &egui::Context) {
-    crate::palette_config::refresh_if_suite_persist_changed();
+    crate::palette_config::refresh_if_palette_referential_changed();
     let mode = resolve_theme_for_apply(ctx);
     let encoded = encode_theme_mode(mode);
     let generation = palette_generation();

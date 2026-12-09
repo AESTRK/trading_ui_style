@@ -1,14 +1,13 @@
-//! Chargement palette depuis `AL_UI_PALETTE_REFERENTIAL` + merge `suite.persist.ui`.
+//! Chargement palette depuis `AL_UI_PALETTE_REFERENTIAL` (référentiel seul).
 
 use std::fs;
 use std::path::Path;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::{Mutex, RwLock};
+use std::sync::RwLock;
 
 use anyhow::{Context, Result, bail};
 use once_cell::sync::Lazy;
 use serde::Deserialize;
-use serde_json::Value;
 
 use crate::{Rgb, ThemeMode, TradingPalette};
 
@@ -21,13 +20,9 @@ static ACTIVE: Lazy<RwLock<LoadedPalette>> = Lazy::new(|| {
     )
 });
 
-static LAST_UI_PERSIST_FINGERPRINT: Lazy<RwLock<String>> =
-    Lazy::new(|| RwLock::new(String::new()));
+static LAST_REFERENTIAL_MTIME_NS: Lazy<RwLock<u64>> = Lazy::new(|| RwLock::new(0));
 
 static PALETTE_GENERATION: AtomicU32 = AtomicU32::new(0);
-
-static SUITE_UI_FP_CACHE: Lazy<Mutex<Option<(u64, u64, String)>>> =
-    Lazy::new(|| Mutex::new(None));
 
 #[derive(Clone, Debug)]
 pub struct LoadedPalette {
@@ -371,15 +366,16 @@ pub fn palette_generation() -> u32 {
     PALETTE_GENERATION.load(Ordering::Relaxed)
 }
 
-pub fn refresh_if_suite_persist_changed() {
-    let fingerprint = suite_ui_persist_fingerprint();
-    let mut last = LAST_UI_PERSIST_FINGERPRINT.write().expect("fp lock");
-    if *last == fingerprint {
+pub fn refresh_if_palette_referential_changed() {
+    let mtime = referential_mtime_ns();
+    let mut last = LAST_REFERENTIAL_MTIME_NS.write().expect("palette mtime lock");
+    if *last == mtime {
         return;
     }
-    let next = load_palette().expect("rechargement ui_palette après changement suite.persist.ui");
+    let next =
+        load_palette().expect("rechargement ui_palette après changement référentiel");
     *ACTIVE.write().expect("palette lock") = next;
-    *last = fingerprint;
+    *last = mtime;
     PALETTE_GENERATION.fetch_add(1, Ordering::Relaxed);
 }
 
@@ -392,28 +388,14 @@ fn file_mtime_ns(path: &Path) -> u64 {
         .unwrap_or(0)
 }
 
-fn suite_ui_persist_fingerprint() -> String {
-    let root = app_runtime::config_root();
-    let suite_path = root.join("runtime/apps/suite.json");
-    let local_path = root.join("local/suite.json");
-    let suite_mtime = file_mtime_ns(&suite_path);
-    let local_mtime = file_mtime_ns(&local_path);
-    if let Ok(guard) = SUITE_UI_FP_CACHE.lock() {
-        if let Some((sm, lm, ref fp)) = *guard {
-            if sm == suite_mtime && lm == local_mtime {
-                return fp.clone();
-            }
-        }
-    }
-    let ui = app_runtime::merged_suite_persist_value()
-        .get("ui")
-        .cloned()
-        .unwrap_or(Value::Null);
-    let fp = serde_json::to_string(&ui).unwrap_or_else(|_| "{}".into());
-    if let Ok(mut guard) = SUITE_UI_FP_CACHE.lock() {
-        *guard = Some((suite_mtime, local_mtime, fp.clone()));
-    }
-    fp
+fn referential_mtime_ns() -> u64 {
+    let path = std::env::var(PATH_ENV)
+        .ok()
+        .and_then(|p| expand_tilde(&p).ok())
+        .map(|s| Path::new(&s).to_path_buf());
+    path.as_deref()
+        .map(file_mtime_ns)
+        .unwrap_or(0)
 }
 
 fn expand_tilde(path: &str) -> Result<String> {
@@ -431,14 +413,7 @@ fn load_palette() -> Result<LoadedPalette> {
     let expanded = expand_tilde(&path)?;
     let raw = fs::read_to_string(Path::new(&expanded))
         .with_context(|| format!("lecture référentiel ui_palette: {expanded}"))?;
-    let mut value: Value =
-        serde_json::from_str(&raw).context("JSON ui_palette invalide")?;
-    if let Some(ui) = app_runtime::merged_suite_persist_value().get("ui") {
-        if !ui.is_null() {
-            value = app_runtime::merge_config_values(value, ui.clone());
-        }
-    }
-    let doc: ReferentialDoc = serde_json::from_value(value)?;
+    let doc: ReferentialDoc = serde_json::from_str(&raw).context("JSON ui_palette invalide")?;
     if doc.schema != "alpha_lagoon_referential_v1" || doc.id != "ui_palette" {
         bail!(
             "ui_palette.json attendu schema=alpha_lagoon_referential_v1 id=ui_palette (reçu {} / {})",

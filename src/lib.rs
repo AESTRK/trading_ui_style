@@ -49,7 +49,9 @@ pub use launcher::{
     hide_dock_requested, prepare_native_options, run_native,
 };
 
-pub use banner::{feed_banner_blink_alert, issue_strip_blink_enabled, FeedBanner};
+pub use banner::{
+    feed_banner_blink_alert, issue_strip_blink_enabled, request_repaint_for_issue_blink, FeedBanner,
+};
 pub use banner_dismiss::{
     draw_dismissible_warning_row, with_dismiss_registry, BannerDismissRegistry,
 };
