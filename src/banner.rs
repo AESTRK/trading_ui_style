@@ -17,7 +17,7 @@ pub enum BannerTitleMark {
 }
 
 fn infer_banner_title_mark(banner: &FeedBanner, blink_alert: bool) -> BannerTitleMark {
-    if banner.bg == BANNER_RESOLVED {
+    if banner.bg == crate::banner_resolved() {
         BannerTitleMark::Resolved
     } else if blink_alert {
         BannerTitleMark::Error
@@ -95,11 +95,10 @@ fn allocate_banner_row(ui: &mut egui::Ui, height: f32, content: impl FnOnce(&mut
     );
 }
 
-pub const BANNER_NETWORK_OK: Rgb = Rgb::new(15, 98, 224);
-pub const BANNER_NETWORK_ALERT: Rgb = Rgb::new(217, 45, 32);
-pub const BANNER_RESOLVED: Rgb = Rgb::new(28, 140, 72);
-pub const BANNER_CARNETS_WARN: Rgb = Rgb::new(220, 145, 0);
-pub const BANNER_NEUTRAL: Rgb = Rgb::new(52, 64, 84);
+pub use crate::{
+    banner_carnets_warn, banner_network_alert, banner_network_ok, banner_neutral, banner_resolved,
+};
+
 pub const BANNER_TEXT: egui::Color32 = egui::Color32::WHITE;
 
 /// Hauteur ligne bandeau issue — alignée toolbar (`Config Manager`, …).
@@ -385,7 +384,7 @@ pub fn draw_resolved_banner_strip(
     detail: &str,
     dismiss: Option<(&mut BannerDismissRegistry, &str, &str)>,
 ) {
-    draw_banner_frame(ui, rgb_color(BANNER_RESOLVED), issue_strip_inner_margin(), true, |ui| {
+    draw_banner_frame(ui, rgb_color(crate::banner_resolved()), issue_strip_inner_margin(), true, |ui| {
         draw_banner_title_detail_row(
             ui,
             BannerTitleMark::Resolved,
@@ -454,7 +453,7 @@ pub fn draw_stacked_issue_banners(
                 ui,
                 ctx,
                 &FeedBanner {
-                    bg: BANNER_NETWORK_ALERT,
+                    bg: crate::banner_network_alert(),
                     title: error_title.to_string(),
                     detail,
                 },
@@ -473,7 +472,7 @@ pub fn draw_stacked_issue_banners(
         if reg.is_dismissed_content("warning", &detail) {
             return;
         }
-        let fill = warning_bg(ctx, BANNER_CARNETS_WARN);
+        let fill = warning_bg(ctx, crate::banner_carnets_warn());
         draw_banner_frame(ui, fill, issue_strip_inner_margin(), true, |ui| {
             draw_banner_title_detail_row(
                 ui,

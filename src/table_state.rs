@@ -3,10 +3,23 @@
 
 use egui::Color32;
 
+fn row_fill_strength() -> f32 {
+    crate::palette_config::table_state_strength().row_fill
+}
+
+fn chip_fill_strength() -> f32 {
+    crate::palette_config::table_state_strength().chip_fill
+}
+
 /// Fond ligne (vert / rouge léger).
-pub const TABLE_STATE_ROW_FILL: f32 = 0.34;
+pub fn table_state_row_fill() -> f32 {
+    row_fill_strength()
+}
+
 /// Pastille cellule ON/OFF.
-pub const TABLE_STATE_CHIP_FILL: f32 = 0.55;
+pub fn table_state_chip_fill() -> f32 {
+    chip_fill_strength()
+}
 
 #[derive(Debug, Clone)]
 pub struct StateTableCell {
@@ -16,11 +29,11 @@ pub struct StateTableCell {
 }
 
 pub fn state_row_tint(color: Color32) -> Color32 {
-    color.linear_multiply(TABLE_STATE_ROW_FILL)
+    color.linear_multiply(row_fill_strength())
 }
 
 pub fn state_chip_tint(color: Color32) -> Color32 {
-    color.linear_multiply(TABLE_STATE_CHIP_FILL)
+    color.linear_multiply(chip_fill_strength())
 }
 
 pub fn enabled_row_fill(enabled: bool, buy: Color32, sell: Color32) -> Option<Color32> {

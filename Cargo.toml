@@ -13,7 +13,10 @@ tracing = "0.1"
 app_runtime = { path = "../app_runtime" }
 trading_models = { path = "../trading_models" }
 reference_client = { path = "../reference_client" }
+serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+once_cell = "1"
+anyhow = "1"
 rfd = "0.15"
 chrono = "0.4"
 eframe = { version = "0.31", optional = true, default-features = true }

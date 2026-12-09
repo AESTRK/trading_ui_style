@@ -1,9 +1,10 @@
 //! Thème egui partagé — une seule apparence fenêtre (sans contour parasite).
 
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU8, Ordering};
 use std::sync::OnceLock;
 
-use crate::{palette, Rgb, ThemeMode, TradingPalette};
+use crate::palette_config::palette_generation;
+use crate::{palette, palette_semantic_epoch, Rgb, ThemeMode, TradingPalette};
 
 /// Espacement standard stack (publishers + executor).
 pub const ITEM_SPACING: egui::Vec2 = egui::vec2(6.0, 4.0);
@@ -21,8 +22,15 @@ const THEME_LIGHT: u8 = 1;
 const THEME_DARK: u8 = 2;
 
 static LAST_APPLIED_THEME: AtomicU8 = AtomicU8::new(THEME_UNKNOWN);
+static LAST_APPLIED_PALETTE_GENERATION: AtomicU32 = AtomicU32::new(u32::MAX);
 /// Dernière lecture OS non ambiguë — quand `system_theme()` est `None` un frame sur deux (macOS).
 static LAST_KNOWN_OS_THEME: AtomicU8 = AtomicU8::new(THEME_UNKNOWN);
+
+/// Bascule apply seulement si l’OS annonce le nouveau mode N frames d’affilée (macOS instable).
+const OS_THEME_ADOPT_STABLE_FRAMES: u32 = 8;
+
+static OS_ADOPT_CANDIDATE: AtomicU8 = AtomicU8::new(THEME_UNKNOWN);
+static OS_ADOPT_STREAK: AtomicU32 = AtomicU32::new(0);
 
 fn encode_theme_mode(mode: ThemeMode) -> u8 {
     if mode == ThemeMode::Dark {
@@ -42,6 +50,11 @@ fn decode_theme_mode(encoded: u8) -> Option<ThemeMode> {
 
 pub fn color(rgb: Rgb) -> egui::Color32 {
     egui::Color32::from_rgb(rgb.r, rgb.g, rgb.b)
+}
+
+pub fn color_alpha(rgb: Rgb, alpha: u8) -> egui::Color32 {
+    let c = color(rgb);
+    egui::Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), alpha)
 }
 
 fn env_theme_override() -> Option<ThemeMode> {
@@ -73,41 +86,72 @@ pub fn detect_theme_mode(ctx: &egui::Context) -> Option<ThemeMode> {
     cached_env_theme().or_else(|| os_theme_mode(ctx))
 }
 
-/// Dernier thème appliqué — utilisé quand `system_theme()` est `None` (évite le scintillement clair/sombre).
-fn theme_mode_from_sticky() -> ThemeMode {
-    match LAST_APPLIED_THEME.load(Ordering::Relaxed) {
-        THEME_DARK => ThemeMode::Dark,
-        THEME_LIGHT => ThemeMode::Light,
-        _ => ThemeMode::Light,
-    }
-}
-
-/// OS avec mémoire — ne retombe pas sur clair quand `system_theme()` clignote.
-fn os_theme_mode_sticky(ctx: &egui::Context) -> ThemeMode {
-    if let Some(mode) = os_theme_mode(ctx) {
-        LAST_KNOWN_OS_THEME.store(encode_theme_mode(mode), Ordering::Relaxed);
-        return mode;
-    }
-    decode_theme_mode(LAST_KNOWN_OS_THEME.load(Ordering::Relaxed))
-        .or_else(|| decode_theme_mode(LAST_APPLIED_THEME.load(Ordering::Relaxed)))
-        .unwrap_or(ThemeMode::Light)
-}
-
-/// Résolution pour `apply_system_visuals` — seul endroit qui interroge l’OS (via le wrapper `run_native`).
+/// Seul chemin pour **changer** le thème (`apply_system_visuals`).
 fn resolve_theme_for_apply(ctx: &egui::Context) -> ThemeMode {
     if let Some(mode) = cached_env_theme() {
+        OS_ADOPT_CANDIDATE.store(THEME_UNKNOWN, Ordering::Relaxed);
+        OS_ADOPT_STREAK.store(0, Ordering::Relaxed);
         return mode;
     }
-    os_theme_mode_sticky(ctx)
+
+    let applied_enc = LAST_APPLIED_THEME.load(Ordering::Relaxed);
+    let applied = decode_theme_mode(applied_enc);
+
+    let Some(os) = os_theme_mode(ctx) else {
+        return decode_theme_mode(LAST_KNOWN_OS_THEME.load(Ordering::Relaxed))
+            .or(applied)
+            .unwrap_or(ThemeMode::Light);
+    };
+    LAST_KNOWN_OS_THEME.store(encode_theme_mode(os), Ordering::Relaxed);
+
+    let Some(applied) = applied else {
+        OS_ADOPT_CANDIDATE.store(THEME_UNKNOWN, Ordering::Relaxed);
+        OS_ADOPT_STREAK.store(0, Ordering::Relaxed);
+        return os;
+    };
+
+    let applied_enc = encode_theme_mode(applied);
+    let os_enc = encode_theme_mode(os);
+    if os_enc == applied_enc {
+        OS_ADOPT_CANDIDATE.store(THEME_UNKNOWN, Ordering::Relaxed);
+        OS_ADOPT_STREAK.store(0, Ordering::Relaxed);
+        return applied;
+    }
+
+    let cand = OS_ADOPT_CANDIDATE.load(Ordering::Relaxed);
+    if cand == os_enc {
+        let streak = OS_ADOPT_STREAK.fetch_add(1, Ordering::Relaxed) + 1;
+        if streak >= OS_THEME_ADOPT_STABLE_FRAMES {
+            OS_ADOPT_STREAK.store(0, Ordering::Relaxed);
+            OS_ADOPT_CANDIDATE.store(THEME_UNKNOWN, Ordering::Relaxed);
+            return os;
+        }
+    } else {
+        OS_ADOPT_CANDIDATE.store(os_enc, Ordering::Relaxed);
+        OS_ADOPT_STREAK.store(1, Ordering::Relaxed);
+    }
+    applied
 }
 
-/// Dernier thème enregistré par [`apply_system_visuals`] — ne pas utiliser pour peindre (préférer [`theme_mode_ctx`]).
+/// Thème courant pour peindre — aligné sur les visuals egui déjà appliqués ce frame.
 pub fn theme_mode(ctx: &egui::Context) -> ThemeMode {
-    let _ = ctx;
-    cached_env_theme().unwrap_or_else(theme_mode_from_sticky)
+    theme_mode_ctx(ctx)
 }
 
-/// Palette alignée sur les visuals egui déjà appliqués ce frame (évite décalage clair/sombre vs `theme_mode`).
+/// Clé d’invalidation pour tableaux qui cachent des `Color32` (orders, …).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct UiColorCacheKey {
+    pub theme: ThemeMode,
+    pub palette_epoch: u8,
+}
+
+pub fn ui_color_cache_key(ctx: &egui::Context) -> UiColorCacheKey {
+    UiColorCacheKey {
+        theme: theme_mode_ctx(ctx),
+        palette_epoch: palette_semantic_epoch(),
+    }
+}
+
 pub fn theme_mode_ctx(ctx: &egui::Context) -> ThemeMode {
     if let Some(mode) = cached_env_theme() {
         return mode;
@@ -120,11 +164,7 @@ pub fn theme_mode_ctx(ctx: &egui::Context) -> ThemeMode {
 }
 
 pub fn theme_mode_ui(ui: &egui::Ui) -> ThemeMode {
-    if ui.visuals().dark_mode {
-        ThemeMode::Dark
-    } else {
-        ThemeMode::Light
-    }
+    theme_mode_ctx(ui.ctx())
 }
 
 pub fn visuals_from_palette(mode: ThemeMode, trading: TradingPalette) -> egui::Visuals {
@@ -148,9 +188,11 @@ pub fn visuals_from_palette(mode: ThemeMode, trading: TradingPalette) -> egui::V
 
     let widget_border = egui::Stroke::new(1.0_f32, color(trading.border));
     let widget_border_strong = egui::Stroke::new(1.25_f32, color(trading.mid));
+    let grid_stroke = egui::Stroke::new(1.0_f32, color(trading.grid));
     let widget_fg = egui::Stroke::new(1.0_f32, color(trading.text));
     visuals.window_stroke = egui::Stroke::NONE;
-    visuals.widgets.noninteractive.bg_stroke = egui::Stroke::NONE;
+    // Separateurs `ui.separator()`, grilles `egui::Grid`, traits d’indentation (doc egui Visuals).
+    visuals.widgets.noninteractive.bg_stroke = grid_stroke;
     visuals.widgets.inactive.bg_stroke = widget_border;
     visuals.widgets.hovered.bg_stroke = widget_border_strong;
     visuals.widgets.active.bg_stroke = widget_border_strong;
@@ -171,17 +213,28 @@ pub fn stack_clear_color(visuals: &egui::Visuals) -> [f32; 4] {
 }
 
 pub fn apply_system_visuals(ctx: &egui::Context) {
+    crate::palette_config::refresh_if_suite_persist_changed();
     let mode = resolve_theme_for_apply(ctx);
     let encoded = encode_theme_mode(mode);
-    let prev = LAST_APPLIED_THEME.load(Ordering::Relaxed);
-    if prev != encoded || prev == THEME_UNKNOWN {
-        LAST_APPLIED_THEME.store(encoded, Ordering::Relaxed);
-        ctx.set_visuals(visuals_from_palette(mode, palette(mode)));
-        let mut style = (*ctx.style()).clone();
-        style.spacing.item_spacing = ITEM_SPACING;
-        style.spacing.button_padding = BUTTON_PADDING;
-        ctx.set_style(style);
+    let generation = palette_generation();
+    let visuals_dark = ctx.style().visuals.dark_mode;
+    let want_dark = mode == ThemeMode::Dark;
+    let prev_theme = LAST_APPLIED_THEME.load(Ordering::Relaxed);
+    let prev_gen = LAST_APPLIED_PALETTE_GENERATION.load(Ordering::Relaxed);
+    if prev_theme == encoded
+        && prev_gen == generation
+        && visuals_dark == want_dark
+        && prev_theme != THEME_UNKNOWN
+    {
+        return;
     }
+    LAST_APPLIED_THEME.store(encoded, Ordering::Relaxed);
+    LAST_APPLIED_PALETTE_GENERATION.store(generation, Ordering::Relaxed);
+    ctx.set_visuals(visuals_from_palette(mode, palette(mode)));
+    let mut style = (*ctx.style()).clone();
+    style.spacing.item_spacing = ITEM_SPACING;
+    style.spacing.button_padding = BUTTON_PADDING;
+    ctx.set_style(style);
 }
 
 /// Fond unifié panneaux top (toolbar + bandeaux) — palette stack, pas le clear viewport (noir).

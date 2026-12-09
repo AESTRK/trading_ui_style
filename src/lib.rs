@@ -1,6 +1,7 @@
 pub mod app_issues;
 pub mod chart_colors;
 pub mod banner;
+pub mod palette_config;
 pub mod banner_dismiss;
 pub mod config_window;
 pub mod data_table;
@@ -128,24 +129,160 @@ pub struct TradingTextSizes {
     pub status: f32,
 }
 
-/// Vert achat (canal B bas — évite le bleu-vert à l’écran, surtout en mode clair).
-pub const BUY_GREEN: Rgb = Rgb::new(0, 176, 44);
-pub const SELL_RED: Rgb = Rgb::new(220, 45, 65);
-pub const MID_BLUE: Rgb = Rgb::new(60, 130, 255);
-pub const WARNING_YELLOW: Rgb = Rgb::new(220, 160, 20);
-/// Surlignage ligne ordre « nouveau » (table orders).
-pub const ORDER_NEW_HIGHLIGHT: Rgb = Rgb::new(88, 166, 255);
+/// Incrémenter dans le référentiel `ui_palette.json` (`semantic_epoch`) — invalide les caches GUI.
+pub fn palette_semantic_epoch() -> u8 {
+    palette_config::semantic_epoch()
+}
+
+#[inline]
+pub fn buy_green() -> Rgb {
+    palette_config::active().semantic.buy_green
+}
+
+#[inline]
+pub fn sell_red() -> Rgb {
+    palette_config::active().semantic.sell_red
+}
+
+#[inline]
+pub fn mid_blue() -> Rgb {
+    palette_config::active().semantic.mid_blue
+}
+
+#[inline]
+pub fn warning_yellow() -> Rgb {
+    palette_config::active().semantic.warning_yellow
+}
+
+#[inline]
+pub fn order_new_highlight() -> Rgb {
+    palette_config::active().semantic.order_new_highlight
+}
+
+#[inline]
+pub fn banner_network_ok() -> Rgb {
+    palette_config::active().banner.network_ok
+}
+
+#[inline]
+pub fn banner_network_alert() -> Rgb {
+    palette_config::active().banner.network_alert
+}
+
+#[inline]
+pub fn banner_resolved() -> Rgb {
+    palette_config::active().banner.resolved
+}
+
+#[inline]
+pub fn banner_carnets_warn() -> Rgb {
+    palette_config::active().banner.carnets_warn
+}
+
+#[inline]
+pub fn banner_neutral() -> Rgb {
+    palette_config::active().banner.neutral
+}
+
+#[inline]
+pub fn app_chrome() -> palette_config::AppChromePalette {
+    palette_config::active().app_chrome.clone()
+}
+
+#[inline]
+pub fn danger_button_rgb() -> Rgb {
+    app_chrome().danger_button
+}
+
+#[inline]
+pub fn my_order_rgb() -> Rgb {
+    app_chrome().my_order
+}
+
+#[inline]
+pub fn venue_label_rgb(venue: &str) -> Rgb {
+    app_chrome().venue_label.for_venue(venue)
+}
+
+#[inline]
+pub fn validation_fail_rgb() -> Rgb {
+    app_chrome().validation.fail
+}
+
+#[inline]
+pub fn validation_warn_rgb() -> Rgb {
+    app_chrome().validation.warn
+}
+
+#[inline]
+pub fn validation_warn_soft_rgb() -> Rgb {
+    app_chrome().validation.warn_soft
+}
+
+#[inline]
+pub fn validation_ok_rgb() -> Rgb {
+    app_chrome().validation.ok
+}
+
+#[inline]
+pub fn validation_ok_alt_rgb() -> Rgb {
+    app_chrome().validation.ok_alt
+}
+
+#[inline]
+pub fn validation_neutral_rgb() -> Rgb {
+    app_chrome().validation.neutral
+}
+
+#[inline]
+pub fn validation_muted_gold_rgb() -> Rgb {
+    app_chrome().validation.muted_gold
+}
+
+#[inline]
+pub fn overlay_warn_rgb() -> Rgb {
+    app_chrome().overlay_warn
+}
+
+#[inline]
+pub fn overlay_highlight_rgb() -> Rgb {
+    app_chrome().overlay_highlight
+}
+
+#[inline]
+pub fn statics_feedback_banner_rgb() -> Rgb {
+    app_chrome().statics_feedback_banner
+}
+
+#[inline]
+pub fn algo_executor_inset_panel_rgb() -> Rgb {
+    app_chrome().algo_executor_inset_panel
+}
+
+#[inline]
+pub fn algo_executor_inset_text_muted_rgb() -> Rgb {
+    app_chrome().algo_executor_inset_text_muted
+}
+
+pub fn risk_equity_caption_rgb(mode: ThemeMode) -> Rgb {
+    let p = app_chrome().risk_equity_caption;
+    match mode {
+        ThemeMode::Dark => p.dark,
+        ThemeMode::Light => p.light,
+    }
+}
 
 pub use chart_colors::{
     exposure_chart_colors, exposure_chart_rgb, exposure_scope_plot_colors,
-    klines_gap_skip_memory, pnl_unrealized_fill_rgb, ExposureChartRgb, ExposureScopePlotColors,
-    PNL_REALIZED, PNL_UNREALIZED_LINE,
+    klines_coverage_gap, klines_coverage_stored, klines_gap_skip_memory, pnl_unrealized_fill_rgb,
+    ExposureChartRgb, ExposureScopePlotColors, pnl_realized, pnl_unrealized_line,
 };
 pub use table_state::{
     enabled_row_fill, off_only_row_fill, on_off_cell, state_chip_tint, state_row_tint,
-    statics_stable_row_fill, trading_control_row_fill, StateTableCell, TABLE_STATE_CHIP_FILL,
-    TABLE_STATE_ROW_FILL,
+    statics_stable_row_fill, trading_control_row_fill, StateTableCell, table_state_chip_fill,
+    table_state_row_fill,
 };
+pub use egui_theme::{ui_color_cache_key, UiColorCacheKey};
 pub use ui_palette::{ui_palette_ctx, ui_palette_mode, ui_palette_ui, UiPalette};
 
 pub const TEXT_SIZES: TradingTextSizes = TradingTextSizes {
@@ -158,55 +295,8 @@ pub const TEXT_SIZES: TradingTextSizes = TradingTextSizes {
     status: 11.0,
 };
 
-pub const DARK_PALETTE: TradingPalette = TradingPalette {
-    text: Rgb::new(215, 215, 215),
-    muted: Rgb::new(145, 145, 145),
-    window_fill: Rgb::new(0, 0, 0),
-    panel_fill: Rgb::new(0, 0, 0),
-    plot_bg: Rgb::new(18, 18, 18),
-    faint_bg: Rgb::new(10, 10, 10),
-    code_bg: Rgb::new(10, 10, 10),
-    border: Rgb::new(105, 105, 105),
-    grid: Rgb::new(45, 45, 45),
-    widget_inactive: Rgb::new(42, 42, 42),
-    widget_hovered: Rgb::new(58, 58, 58),
-    widget_active: Rgb::new(72, 72, 72),
-    widget_open: Rgb::new(48, 48, 48),
-    selection_bg: Rgb::new(55, 75, 110),
-    selection_stroke: Rgb::new(235, 235, 235),
-    buy: BUY_GREEN,
-    sell: SELL_RED,
-    mid: MID_BLUE,
-    warning: WARNING_YELLOW,
-};
-
-pub const LIGHT_PALETTE: TradingPalette = TradingPalette {
-    text: Rgb::new(25, 25, 25),
-    muted: Rgb::new(75, 75, 75),
-    window_fill: Rgb::new(248, 248, 248),
-    panel_fill: Rgb::new(248, 248, 248),
-    plot_bg: Rgb::new(255, 255, 255),
-    faint_bg: Rgb::new(238, 238, 238),
-    code_bg: Rgb::new(242, 242, 242),
-    border: Rgb::new(125, 125, 125),
-    grid: Rgb::new(210, 210, 210),
-    widget_inactive: Rgb::new(232, 232, 232),
-    widget_hovered: Rgb::new(220, 228, 240),
-    widget_active: Rgb::new(205, 218, 236),
-    widget_open: Rgb::new(225, 225, 225),
-    selection_bg: Rgb::new(190, 215, 245),
-    selection_stroke: Rgb::new(25, 25, 25),
-    buy: BUY_GREEN,
-    sell: SELL_RED,
-    mid: Rgb::new(35, 95, 190),
-    warning: Rgb::new(180, 140, 0),
-};
-
 pub fn palette(mode: ThemeMode) -> TradingPalette {
-    match mode {
-        ThemeMode::Dark => DARK_PALETTE,
-        ThemeMode::Light => LIGHT_PALETTE,
-    }
+    palette_config::trading_palette(mode)
 }
 
 pub fn pct_rgb(value: Option<f64>, mode: ThemeMode) -> Rgb {

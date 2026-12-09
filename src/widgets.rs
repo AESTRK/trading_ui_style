@@ -5,7 +5,7 @@ use egui::{
 };
 
 use crate::egui_theme::color;
-use crate::{palette, ThemeMode, BUY_GREEN};
+use crate::{buy_green, palette, ThemeMode};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SideAccent {
@@ -134,7 +134,7 @@ fn paint_checkbox(ui: &Ui, rect: Rect, checked: bool, enabled: bool, highlight: 
     ui.painter().rect(box_rect, 2.0, fill, border, egui::StrokeKind::Inside);
     if checked {
         let mark_color = if enabled {
-            color(BUY_GREEN)
+            color(buy_green())
         } else {
             stroke_color
         };

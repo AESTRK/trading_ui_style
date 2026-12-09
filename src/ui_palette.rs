@@ -4,11 +4,13 @@ use egui::Color32;
 
 use crate::chart_colors::ExposureScopePlotColors;
 use crate::egui_theme::{color, theme_mode_ctx};
-use crate::{palette, ThemeMode, TradingPalette, ORDER_NEW_HIGHLIGHT};
+use crate::{order_new_highlight, palette, palette_semantic_epoch, ThemeMode, TradingPalette};
 
 #[derive(Clone, Copy, Debug)]
 pub struct UiPalette {
     pub theme: ThemeMode,
+    /// Voir [`crate::palette_semantic_epoch()`] — caches GUI figés.
+    pub semantic_epoch: u8,
     pub text: Color32,
     pub muted: Color32,
     pub window_fill: Color32,
@@ -32,6 +34,7 @@ impl UiPalette {
         let chart_exposure = crate::chart_colors::exposure_chart_colors(mode);
         Self {
             theme: mode,
+            semantic_epoch: palette_semantic_epoch(),
             text: color(p.text),
             muted: color(p.muted),
             window_fill: color(p.window_fill),
@@ -60,7 +63,7 @@ impl UiPalette {
     }
 
     pub fn order_new(self) -> Color32 {
-        color(ORDER_NEW_HIGHLIGHT)
+        color(order_new_highlight())
     }
 }
 
@@ -69,6 +72,7 @@ pub fn ui_palette_mode(mode: ThemeMode) -> UiPalette {
 }
 
 pub fn ui_palette_ctx(ctx: &egui::Context) -> UiPalette {
+    crate::palette_config::refresh_if_suite_persist_changed();
     let mode = theme_mode_ctx(ctx);
     ui_palette_mode(mode)
 }

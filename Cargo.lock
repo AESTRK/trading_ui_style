@@ -4253,13 +4253,16 @@ dependencies = [
 name = "trading_ui_style"
 version = "0.1.0"
 dependencies = [
+ "anyhow",
  "app_runtime",
  "chrono",
  "eframe",
  "egui",
  "libc",
+ "once_cell",
  "reference_client",
  "rfd",
+ "serde",
  "serde_json",
  "tracing",
  "trading_models",

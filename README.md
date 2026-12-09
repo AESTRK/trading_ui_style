@@ -2,7 +2,8 @@
 
 
 > **IPC** : registre [runtime/ipc.json](https://github.com/AESTRK/config_manager/blob/main/config/runtime/ipc.json) · inject `@ipc.<canal>` au boot (pas de port en dur dans le code). Voir [IPC_AND_LOGS.md](https://github.com/AESTRK/config_manager/blob/main/config/IPC_AND_LOGS.md).
-> Crate Rust partagé — palettes, couleurs et formatters UI pour les applications de trading egui.
+> Crate Rust partagé — thème jour/nuit, palettes, couleurs et formatters UI pour les applications de trading egui.  
+Teintes stack : référentiel `ui_palette.json` (inject `AL_UI_PALETTE_REFERENTIAL`) — doc `config_manager/docs/GUI_UI_PALETTE_POLICY.md`.
 
 ## Rôle dans l'écosystème
 
@@ -38,9 +39,9 @@ Bibliothèque de style commune consommée par les applications Rust (`orderbook`
 
 | Export | Description |
 |--------|-------------|
-| `TradingPalette`, `LIGHT_PALETTE`, `DARK_PALETTE` | Couleurs thème (buy, sell, mid, widgets…) |
-| `ThemeMode`, `palette()` | Sélection clair / sombre |
-| `Rgb`, `BUY_GREEN`, `SELL_RED`, `MID_BLUE` | Couleurs de base |
+| `TradingPalette`, `ThemeMode`, `palette(mode)` | Couleurs fenêtre **clair / sombre** (référentiel `themes.dark` / `themes.light`) |
+| `egui_theme::apply_system_visuals`, `theme_mode_ctx` | Apply suit l’OS (debounce) ; peinture = `visuals.dark_mode` + `AL_UI_THEME` |
+| `buy_green()`, `sell_red()`, `banner_*`, … | Sémantique chargée depuis `ui_palette.json` |
 | `UiPalette`, `ui_palette_ctx`, `ui_palette_ui` | Palette egui unique (toutes les GUIs) |
 | `chart_colors` | Courbes Risk / klines / PnL (`exposure_scope_plot_colors`, `PNL_REALIZED`, …) |
 | `TEXT_SIZES` | Tailles de police standardisées |

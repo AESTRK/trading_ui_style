@@ -1,0 +1,612 @@
+//! Chargement palette depuis `AL_UI_PALETTE_REFERENTIAL` + merge `suite.persist.ui`.
+
+use std::fs;
+use std::path::Path;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Mutex, RwLock};
+
+use anyhow::{Context, Result, bail};
+use once_cell::sync::Lazy;
+use serde::Deserialize;
+use serde_json::Value;
+
+use crate::{Rgb, ThemeMode, TradingPalette};
+
+pub const PATH_ENV: &str = "AL_UI_PALETTE_REFERENTIAL";
+
+static ACTIVE: Lazy<RwLock<LoadedPalette>> = Lazy::new(|| {
+    RwLock::new(
+        load_palette()
+            .unwrap_or_else(|e| panic!("{PATH_ENV} requis — inject suite / launcher. Détail: {e}")),
+    )
+});
+
+static LAST_UI_PERSIST_FINGERPRINT: Lazy<RwLock<String>> =
+    Lazy::new(|| RwLock::new(String::new()));
+
+static PALETTE_GENERATION: AtomicU32 = AtomicU32::new(0);
+
+static SUITE_UI_FP_CACHE: Lazy<Mutex<Option<(u64, u64, String)>>> =
+    Lazy::new(|| Mutex::new(None));
+
+#[derive(Clone, Debug)]
+pub struct LoadedPalette {
+    pub semantic_epoch: u8,
+    pub semantic: SemanticColors,
+    pub banner: BannerColors,
+    pub table_state: TableStateStrength,
+    pub app_chrome: AppChromePalette,
+    pub dark: TradingPalette,
+    pub light: TradingPalette,
+    pub chart: ChartPalette,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct SemanticColors {
+    pub buy_green: Rgb,
+    pub sell_red: Rgb,
+    pub mid_blue: Rgb,
+    pub warning_yellow: Rgb,
+    pub order_new_highlight: Rgb,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct BannerColors {
+    pub network_ok: Rgb,
+    pub network_alert: Rgb,
+    pub resolved: Rgb,
+    pub carnets_warn: Rgb,
+    pub neutral: Rgb,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct TableStateStrength {
+    pub row_fill: f32,
+    pub chip_fill: f32,
+}
+
+#[derive(Clone, Debug)]
+pub struct AppChromePalette {
+    pub danger_button: Rgb,
+    pub my_order: Rgb,
+    pub venue_label: VenueLabelRgb,
+    pub validation: ValidationRgb,
+    pub overlay_warn: Rgb,
+    pub overlay_highlight: Rgb,
+    pub risk_equity_caption: ThemeRgbPair,
+    pub algo_executor_inset_panel: Rgb,
+    pub algo_executor_inset_text_muted: Rgb,
+    pub statics_feedback_banner: Rgb,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct VenueLabelRgb {
+    pub binance: Rgb,
+    pub coinbase: Rgb,
+    pub okx: Rgb,
+    pub kraken: Rgb,
+}
+
+impl VenueLabelRgb {
+    pub fn for_venue(&self, venue: &str) -> Rgb {
+        match venue.trim().to_ascii_lowercase().as_str() {
+            "binance" => self.binance,
+            "coinbase" => self.coinbase,
+            "okx" => self.okx,
+            "kraken" => self.kraken,
+            other => panic!("app_chrome.venue_label — venue inconnue: {other}"),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct ValidationRgb {
+    pub fail: Rgb,
+    pub warn: Rgb,
+    pub warn_soft: Rgb,
+    pub ok: Rgb,
+    pub ok_alt: Rgb,
+    pub neutral: Rgb,
+    pub muted_gold: Rgb,
+}
+
+#[derive(Clone, Debug)]
+pub struct KlinesCoveragePalette {
+    pub stored: ThemeRgbPair,
+    pub gap: ThemeRgbPair,
+}
+
+#[derive(Clone, Debug)]
+pub struct ChartPalette {
+    pub pnl_realized: Rgb,
+    pub pnl_unrealized_line: Rgb,
+    pub pnl_unrealized_fill: ThemeRgbPair,
+    pub klines_gap_skip_memory: ThemeRgbPair,
+    pub klines_coverage: KlinesCoveragePalette,
+    pub exposure_default: ThemeExposurePair,
+    pub exposure_capital_plateau: ThemeExposurePair,
+    pub exposure_venue_scope: VenueScopeColors,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct ThemeRgbPair {
+    pub dark: Rgb,
+    pub light: Rgb,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct ExposureRgbPair {
+    pub capital_line: Rgb,
+    pub capital_area: Rgb,
+    pub crypto_line: Rgb,
+    pub crypto_area: Rgb,
+}
+
+#[derive(Clone, Debug)]
+pub struct ThemeExposurePair {
+    pub dark: ExposureRgbPair,
+    pub light: ExposureRgbPair,
+}
+
+#[derive(Clone, Debug)]
+pub struct VenueScopeColors {
+    pub binance: ThemeExposurePair,
+    pub coinbase: ThemeExposurePair,
+    pub okx: ThemeExposurePair,
+    pub kraken: ThemeExposurePair,
+}
+
+impl VenueScopeColors {
+    pub fn crypto_for_venue(&self, venue: &str, mode: ThemeMode) -> Option<ExposureRgbPair> {
+        let pair = match venue.trim().to_ascii_lowercase().as_str() {
+            "binance" => &self.binance,
+            "coinbase" => &self.coinbase,
+            "okx" => &self.okx,
+            "kraken" => &self.kraken,
+            _ => return None,
+        };
+        Some(match mode {
+            ThemeMode::Dark => pair.dark,
+            ThemeMode::Light => pair.light,
+        })
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct ReferentialDoc {
+    schema: String,
+    id: String,
+    semantic_epoch: u8,
+    semantic: JsonSemantic,
+    banner: JsonBanner,
+    table_state: JsonTableState,
+    app_chrome: JsonAppChrome,
+    themes: JsonThemes,
+    chart: JsonChart,
+}
+
+#[derive(Debug, Deserialize)]
+struct JsonAppChrome {
+    danger_button: RgbTriplet,
+    my_order: RgbTriplet,
+    venue_label: JsonVenueLabels,
+    validation: JsonValidation,
+    overlay_fill_rgb: JsonOverlayFill,
+    risk_equity_caption: JsonThemeRgbPair,
+    algo_executor_inset: JsonAlgoInset,
+    statics_feedback_banner: RgbTriplet,
+}
+
+#[derive(Debug, Deserialize)]
+struct JsonVenueLabels {
+    binance: RgbTriplet,
+    coinbase: RgbTriplet,
+    okx: RgbTriplet,
+    kraken: RgbTriplet,
+}
+
+#[derive(Debug, Deserialize)]
+struct JsonValidation {
+    fail: RgbTriplet,
+    warn: RgbTriplet,
+    warn_soft: RgbTriplet,
+    ok: RgbTriplet,
+    ok_alt: RgbTriplet,
+    neutral: RgbTriplet,
+    muted_gold: RgbTriplet,
+}
+
+#[derive(Debug, Deserialize)]
+struct JsonOverlayFill {
+    warn: RgbTriplet,
+    highlight: RgbTriplet,
+}
+
+#[derive(Debug, Deserialize)]
+struct JsonAlgoInset {
+    panel: RgbTriplet,
+    text_muted: RgbTriplet,
+}
+
+#[derive(Debug, Deserialize)]
+struct JsonTableState {
+    row_fill: f32,
+    chip_fill: f32,
+}
+
+#[derive(Debug, Deserialize)]
+struct JsonSemantic {
+    buy_green: RgbTriplet,
+    sell_red: RgbTriplet,
+    mid_blue: RgbTriplet,
+    warning_yellow: RgbTriplet,
+    order_new_highlight: RgbTriplet,
+}
+
+#[derive(Debug, Deserialize)]
+struct JsonBanner {
+    network_ok: RgbTriplet,
+    network_alert: RgbTriplet,
+    resolved: RgbTriplet,
+    carnets_warn: RgbTriplet,
+    neutral: RgbTriplet,
+}
+
+#[derive(Debug, Deserialize)]
+struct JsonThemes {
+    dark: JsonTradingTheme,
+    light: JsonTradingTheme,
+}
+
+#[derive(Debug, Deserialize)]
+struct JsonTradingTheme {
+    text: RgbTriplet,
+    muted: RgbTriplet,
+    window_fill: RgbTriplet,
+    panel_fill: RgbTriplet,
+    plot_bg: RgbTriplet,
+    faint_bg: RgbTriplet,
+    code_bg: RgbTriplet,
+    border: RgbTriplet,
+    grid: RgbTriplet,
+    widget_inactive: RgbTriplet,
+    widget_hovered: RgbTriplet,
+    widget_active: RgbTriplet,
+    widget_open: RgbTriplet,
+    selection_bg: RgbTriplet,
+    selection_stroke: RgbTriplet,
+    buy: RgbTriplet,
+    sell: RgbTriplet,
+    mid: RgbTriplet,
+    warning: RgbTriplet,
+}
+
+#[derive(Debug, Deserialize)]
+struct JsonKlinesCoverage {
+    stored: JsonThemeRgbPair,
+    gap: JsonThemeRgbPair,
+}
+
+#[derive(Debug, Deserialize)]
+struct JsonChart {
+    pnl_realized: RgbTriplet,
+    pnl_unrealized_line: RgbTriplet,
+    pnl_unrealized_fill: JsonThemeRgbPair,
+    klines_gap_skip_memory: JsonThemeRgbPair,
+    klines_coverage: JsonKlinesCoverage,
+    exposure_default: JsonThemeExposurePair,
+    exposure_capital_plateau: JsonExposurePairThemes,
+    exposure_venue_scope: JsonVenueScope,
+}
+
+#[derive(Debug, Deserialize)]
+struct JsonVenueScope {
+    binance: JsonExposurePairThemes,
+    coinbase: JsonExposurePairThemes,
+    okx: JsonExposurePairThemes,
+    kraken: JsonExposurePairThemes,
+}
+
+#[derive(Debug, Deserialize)]
+struct JsonThemeRgbPair {
+    dark: RgbTriplet,
+    light: RgbTriplet,
+}
+
+#[derive(Debug, Deserialize)]
+struct JsonThemeExposurePair {
+    dark: JsonExposureRgb,
+    light: JsonExposureRgb,
+}
+
+#[derive(Debug, Deserialize)]
+struct JsonExposurePairThemes {
+    dark: JsonLineArea,
+    light: JsonLineArea,
+}
+
+#[derive(Debug, Deserialize)]
+struct JsonLineArea {
+    line: RgbTriplet,
+    area: RgbTriplet,
+}
+
+#[derive(Debug, Deserialize)]
+struct JsonExposureRgb {
+    capital_line: RgbTriplet,
+    capital_area: RgbTriplet,
+    crypto_line: RgbTriplet,
+    crypto_area: RgbTriplet,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize)]
+struct RgbTriplet([u8; 3]);
+
+impl From<RgbTriplet> for Rgb {
+    fn from(t: RgbTriplet) -> Self {
+        Rgb::new(t.0[0], t.0[1], t.0[2])
+    }
+}
+
+pub fn active() -> LoadedPalette {
+    ACTIVE.read().expect("palette lock").clone()
+}
+
+pub fn semantic_epoch() -> u8 {
+    active().semantic_epoch
+}
+
+pub fn trading_palette(mode: ThemeMode) -> TradingPalette {
+    match mode {
+        ThemeMode::Dark => active().dark,
+        ThemeMode::Light => active().light,
+    }
+}
+
+pub fn table_state_strength() -> TableStateStrength {
+    active().table_state
+}
+
+pub fn palette_generation() -> u32 {
+    PALETTE_GENERATION.load(Ordering::Relaxed)
+}
+
+pub fn refresh_if_suite_persist_changed() {
+    let fingerprint = suite_ui_persist_fingerprint();
+    let mut last = LAST_UI_PERSIST_FINGERPRINT.write().expect("fp lock");
+    if *last == fingerprint {
+        return;
+    }
+    let next = load_palette().expect("rechargement ui_palette après changement suite.persist.ui");
+    *ACTIVE.write().expect("palette lock") = next;
+    *last = fingerprint;
+    PALETTE_GENERATION.fetch_add(1, Ordering::Relaxed);
+}
+
+fn file_mtime_ns(path: &Path) -> u64 {
+    fs::metadata(path)
+        .ok()
+        .and_then(|m| m.modified().ok())
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_nanos() as u64)
+        .unwrap_or(0)
+}
+
+fn suite_ui_persist_fingerprint() -> String {
+    let root = app_runtime::config_root();
+    let suite_path = root.join("runtime/apps/suite.json");
+    let local_path = root.join("local/suite.json");
+    let suite_mtime = file_mtime_ns(&suite_path);
+    let local_mtime = file_mtime_ns(&local_path);
+    if let Ok(guard) = SUITE_UI_FP_CACHE.lock() {
+        if let Some((sm, lm, ref fp)) = *guard {
+            if sm == suite_mtime && lm == local_mtime {
+                return fp.clone();
+            }
+        }
+    }
+    let ui = app_runtime::merged_suite_persist_value()
+        .get("ui")
+        .cloned()
+        .unwrap_or(Value::Null);
+    let fp = serde_json::to_string(&ui).unwrap_or_else(|_| "{}".into());
+    if let Ok(mut guard) = SUITE_UI_FP_CACHE.lock() {
+        *guard = Some((suite_mtime, local_mtime, fp.clone()));
+    }
+    fp
+}
+
+fn expand_tilde(path: &str) -> Result<String> {
+    let trimmed = path.trim();
+    if let Some(rest) = trimmed.strip_prefix("~/") {
+        let home = std::env::var("HOME").context("HOME requis pour ~ dans AL_UI_PALETTE_REFERENTIAL")?;
+        return Ok(format!("{home}/{rest}"));
+    }
+    Ok(trimmed.to_string())
+}
+
+fn load_palette() -> Result<LoadedPalette> {
+    let path = std::env::var(PATH_ENV)
+        .with_context(|| format!("{PATH_ENV} manquant — inject suite / launcher"))?;
+    let expanded = expand_tilde(&path)?;
+    let raw = fs::read_to_string(Path::new(&expanded))
+        .with_context(|| format!("lecture référentiel ui_palette: {expanded}"))?;
+    let mut value: Value =
+        serde_json::from_str(&raw).context("JSON ui_palette invalide")?;
+    if let Some(ui) = app_runtime::merged_suite_persist_value().get("ui") {
+        if !ui.is_null() {
+            value = app_runtime::merge_config_values(value, ui.clone());
+        }
+    }
+    let doc: ReferentialDoc = serde_json::from_value(value)?;
+    if doc.schema != "alpha_lagoon_referential_v1" || doc.id != "ui_palette" {
+        bail!(
+            "ui_palette.json attendu schema=alpha_lagoon_referential_v1 id=ui_palette (reçu {} / {})",
+            doc.schema,
+            doc.id
+        );
+    }
+    Ok(doc.into_loaded())
+}
+
+impl ReferentialDoc {
+    fn into_loaded(self) -> LoadedPalette {
+        let semantic = SemanticColors {
+            buy_green: self.semantic.buy_green.into(),
+            sell_red: self.semantic.sell_red.into(),
+            mid_blue: self.semantic.mid_blue.into(),
+            warning_yellow: self.semantic.warning_yellow.into(),
+            order_new_highlight: self.semantic.order_new_highlight.into(),
+        };
+        let banner = BannerColors {
+            network_ok: self.banner.network_ok.into(),
+            network_alert: self.banner.network_alert.into(),
+            resolved: self.banner.resolved.into(),
+            carnets_warn: self.banner.carnets_warn.into(),
+            neutral: self.banner.neutral.into(),
+        };
+        LoadedPalette {
+            semantic_epoch: self.semantic_epoch,
+            semantic,
+            banner,
+            table_state: TableStateStrength {
+                row_fill: self.table_state.row_fill,
+                chip_fill: self.table_state.chip_fill,
+            },
+            app_chrome: app_chrome_from_json(self.app_chrome),
+            dark: trading_from_json(&self.themes.dark),
+            light: trading_from_json(&self.themes.light),
+            chart: chart_from_json(self.chart),
+        }
+    }
+}
+
+fn app_chrome_from_json(c: JsonAppChrome) -> AppChromePalette {
+    AppChromePalette {
+        danger_button: c.danger_button.into(),
+        my_order: c.my_order.into(),
+        venue_label: VenueLabelRgb {
+            binance: c.venue_label.binance.into(),
+            coinbase: c.venue_label.coinbase.into(),
+            okx: c.venue_label.okx.into(),
+            kraken: c.venue_label.kraken.into(),
+        },
+        validation: ValidationRgb {
+            fail: c.validation.fail.into(),
+            warn: c.validation.warn.into(),
+            warn_soft: c.validation.warn_soft.into(),
+            ok: c.validation.ok.into(),
+            ok_alt: c.validation.ok_alt.into(),
+            neutral: c.validation.neutral.into(),
+            muted_gold: c.validation.muted_gold.into(),
+        },
+        overlay_warn: c.overlay_fill_rgb.warn.into(),
+        overlay_highlight: c.overlay_fill_rgb.highlight.into(),
+        risk_equity_caption: pair(
+            c.risk_equity_caption.dark,
+            c.risk_equity_caption.light,
+        ),
+        algo_executor_inset_panel: c.algo_executor_inset.panel.into(),
+        algo_executor_inset_text_muted: c.algo_executor_inset.text_muted.into(),
+        statics_feedback_banner: c.statics_feedback_banner.into(),
+    }
+}
+
+fn trading_from_json(t: &JsonTradingTheme) -> TradingPalette {
+    TradingPalette {
+        text: t.text.into(),
+        muted: t.muted.into(),
+        window_fill: t.window_fill.into(),
+        panel_fill: t.panel_fill.into(),
+        plot_bg: t.plot_bg.into(),
+        faint_bg: t.faint_bg.into(),
+        code_bg: t.code_bg.into(),
+        border: t.border.into(),
+        grid: t.grid.into(),
+        widget_inactive: t.widget_inactive.into(),
+        widget_hovered: t.widget_hovered.into(),
+        widget_active: t.widget_active.into(),
+        widget_open: t.widget_open.into(),
+        selection_bg: t.selection_bg.into(),
+        selection_stroke: t.selection_stroke.into(),
+        buy: t.buy.into(),
+        sell: t.sell.into(),
+        mid: t.mid.into(),
+        warning: t.warning.into(),
+    }
+}
+
+fn chart_from_json(c: JsonChart) -> ChartPalette {
+    ChartPalette {
+        pnl_realized: c.pnl_realized.into(),
+        pnl_unrealized_line: c.pnl_unrealized_line.into(),
+        pnl_unrealized_fill: pair(c.pnl_unrealized_fill.dark, c.pnl_unrealized_fill.light),
+        klines_gap_skip_memory: pair(
+            c.klines_gap_skip_memory.dark,
+            c.klines_gap_skip_memory.light,
+        ),
+        klines_coverage: KlinesCoveragePalette {
+            stored: pair(c.klines_coverage.stored.dark, c.klines_coverage.stored.light),
+            gap: pair(c.klines_coverage.gap.dark, c.klines_coverage.gap.light),
+        },
+        exposure_default: ThemeExposurePair {
+            dark: exposure_pair(&c.exposure_default.dark),
+            light: exposure_pair(&c.exposure_default.light),
+        },
+        exposure_capital_plateau: ThemeExposurePair {
+            dark: line_area_pair(&c.exposure_capital_plateau.dark),
+            light: line_area_pair(&c.exposure_capital_plateau.light),
+        },
+        exposure_venue_scope: venue_scope_colors_from_json(&c.exposure_venue_scope),
+    }
+}
+
+fn pair(dark: RgbTriplet, light: RgbTriplet) -> ThemeRgbPair {
+    ThemeRgbPair {
+        dark: dark.into(),
+        light: light.into(),
+    }
+}
+
+fn exposure_pair(e: &JsonExposureRgb) -> ExposureRgbPair {
+    ExposureRgbPair {
+        capital_line: e.capital_line.into(),
+        capital_area: e.capital_area.into(),
+        crypto_line: e.crypto_line.into(),
+        crypto_area: e.crypto_area.into(),
+    }
+}
+
+fn line_area_pair(la: &JsonLineArea) -> ExposureRgbPair {
+    ExposureRgbPair {
+        capital_line: la.line.into(),
+        capital_area: la.area.into(),
+        crypto_line: Rgb::new(0, 0, 0),
+        crypto_area: Rgb::new(0, 0, 0),
+    }
+}
+
+fn venue_crypto_pair(la: &JsonLineArea) -> ExposureRgbPair {
+    ExposureRgbPair {
+        capital_line: Rgb::new(0, 0, 0),
+        capital_area: Rgb::new(0, 0, 0),
+        crypto_line: la.line.into(),
+        crypto_area: la.area.into(),
+    }
+}
+
+fn venue_theme_pair(v: &JsonExposurePairThemes) -> ThemeExposurePair {
+    ThemeExposurePair {
+        dark: venue_crypto_pair(&v.dark),
+        light: venue_crypto_pair(&v.light),
+    }
+}
+
+fn venue_scope_colors_from_json(v: &JsonVenueScope) -> VenueScopeColors {
+    VenueScopeColors {
+        binance: venue_theme_pair(&v.binance),
+        coinbase: venue_theme_pair(&v.coinbase),
+        okx: venue_theme_pair(&v.okx),
+        kraken: venue_theme_pair(&v.kraken),
+    }
+}
