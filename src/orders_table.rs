@@ -4,7 +4,7 @@ use egui::{Color32, FontId, Id, Ui};
 use trading_models::VenueId;
 
 use crate::data_table::{self, DEFAULT_ROW_HEIGHT};
-use crate::TEXT_SIZES;
+use crate::text_sizes;
 
 pub const ORDER_TABLE_COLUMNS: &[&str] = &[
     "updated",
@@ -332,9 +332,9 @@ fn column_hint(key: &str) -> String {
 }
 
 fn table_font() -> FontId {
-    FontId::proportional(TEXT_SIZES.table)
+    FontId::proportional(text_sizes().table)
 }
 
 fn table_header_font() -> FontId {
-    FontId::proportional(TEXT_SIZES.table_header)
+    FontId::proportional(text_sizes().table_header)
 }

@@ -56,6 +56,8 @@ pub struct LoadedPalette {
     pub dark: TradingPalette,
     pub light: TradingPalette,
     pub chart: ChartPalette,
+    pub fonts: crate::TradingTextSizes,
+    pub font_faces: FontFaceNames,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -201,6 +203,141 @@ struct ReferentialDoc {
     app_chrome: JsonAppChrome,
     themes: JsonThemes,
     chart: JsonChart,
+    #[serde(default)]
+    fonts: JsonFonts,
+    #[serde(default)]
+    font_faces: JsonFontFaces,
+}
+
+#[derive(Clone, Debug)]
+pub struct FontFaceNames {
+    pub proportional: String,
+    pub monospace: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(default)]
+struct JsonFontFaces {
+    proportional: String,
+    monospace: String,
+}
+
+impl Default for JsonFontFaces {
+    fn default() -> Self {
+        Self {
+            proportional: "Ubuntu-Light".to_string(),
+            monospace: "Hack".to_string(),
+        }
+    }
+}
+
+impl JsonFontFaces {
+    fn into_names(self) -> FontFaceNames {
+        FontFaceNames {
+            proportional: builtin_face(&self.proportional, "Ubuntu-Light"),
+            monospace: builtin_face(&self.monospace, "Hack"),
+        }
+    }
+}
+
+fn builtin_face(name: &str, fallback: &str) -> String {
+    match name {
+        "Ubuntu-Light" | "Hack" | "NotoEmoji-Regular" | "emoji-icon-font" => name.to_string(),
+        _ => fallback.to_string(),
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(default)]
+struct JsonFonts {
+    toolbar: f32,
+    table: f32,
+    table_header: f32,
+    heading: f32,
+    chart_label: f32,
+    small_chart_title: f32,
+    status: f32,
+    button: f32,
+    body: f32,
+    legend: f32,
+    monospace: f32,
+    caption: f32,
+    side_toggle: f32,
+    orderbook_waiting: f32,
+    orderbook_tick: f32,
+    tooltip_section: f32,
+    mini_chart_title: f32,
+    session_title: f32,
+    emphasis: f32,
+    price_emphasis: f32,
+    detail_title: f32,
+    kpi: f32,
+    stat_value: f32,
+    catalog_header: f32,
+}
+
+impl Default for JsonFonts {
+    fn default() -> Self {
+        let d = crate::TradingTextSizes::orders_defaults();
+        Self {
+            toolbar: d.toolbar,
+            table: d.table,
+            table_header: d.table_header,
+            heading: d.heading,
+            chart_label: d.chart_label,
+            small_chart_title: d.small_chart_title,
+            status: d.status,
+            button: d.button,
+            body: d.body,
+            legend: d.legend,
+            monospace: d.monospace,
+            caption: d.caption,
+            side_toggle: d.side_toggle,
+            orderbook_waiting: d.orderbook_waiting,
+            orderbook_tick: d.orderbook_tick,
+            tooltip_section: d.tooltip_section,
+            mini_chart_title: d.mini_chart_title,
+            session_title: d.session_title,
+            emphasis: d.emphasis,
+            price_emphasis: d.price_emphasis,
+            detail_title: d.detail_title,
+            kpi: d.kpi,
+            stat_value: d.stat_value,
+            catalog_header: d.catalog_header,
+        }
+    }
+}
+
+impl JsonFonts {
+    fn into_sizes(self) -> crate::TradingTextSizes {
+        let clamp = |v: f32| v.clamp(6.0, 48.0);
+        crate::TradingTextSizes {
+            toolbar: clamp(self.toolbar),
+            table: clamp(self.table),
+            table_header: clamp(self.table_header),
+            heading: clamp(self.heading),
+            chart_label: clamp(self.chart_label),
+            small_chart_title: clamp(self.small_chart_title),
+            status: clamp(self.status),
+            button: clamp(self.button),
+            body: clamp(self.body),
+            legend: clamp(self.legend),
+            monospace: clamp(self.monospace),
+            caption: clamp(self.caption),
+            side_toggle: clamp(self.side_toggle),
+            orderbook_waiting: clamp(self.orderbook_waiting),
+            orderbook_tick: clamp(self.orderbook_tick),
+            tooltip_section: clamp(self.tooltip_section),
+            mini_chart_title: clamp(self.mini_chart_title),
+            session_title: clamp(self.session_title),
+            emphasis: clamp(self.emphasis),
+            price_emphasis: clamp(self.price_emphasis),
+            detail_title: clamp(self.detail_title),
+            kpi: clamp(self.kpi),
+            stat_value: clamp(self.stat_value),
+            catalog_header: clamp(self.catalog_header),
+        }
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -385,6 +522,14 @@ pub fn table_state_strength() -> TableStateStrength {
     active().table_state
 }
 
+pub fn text_sizes() -> crate::TradingTextSizes {
+    active().fonts
+}
+
+pub fn font_faces() -> FontFaceNames {
+    active().font_faces.clone()
+}
+
 pub fn palette_generation() -> u32 {
     PALETTE_GENERATION.load(Ordering::Relaxed)
 }
@@ -529,6 +674,8 @@ impl ReferentialDoc {
             dark: trading_from_json(&self.themes.dark),
             light: trading_from_json(&self.themes.light),
             chart: chart_from_json(self.chart),
+            fonts: self.fonts.into_sizes(),
+            font_faces: self.font_faces.into_names(),
         }
     }
 }

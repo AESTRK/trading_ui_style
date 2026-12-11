@@ -296,6 +296,7 @@ fn egui_theme_of(mode: ThemeMode) -> egui::Theme {
 
 /// Les deux slots reçoivent la palette du référentiel. Le gris egui par défaut ne reste pas en réserve.
 fn install_stack_styles(ctx: &egui::Context) {
+    install_font_faces(ctx);
     ctx.set_visuals_of(
         egui::Theme::Dark,
         visuals_from_palette(ThemeMode::Dark, palette(ThemeMode::Dark)),
@@ -307,7 +308,47 @@ fn install_stack_styles(ctx: &egui::Context) {
     ctx.all_styles_mut(|style| {
         style.spacing.item_spacing = ITEM_SPACING;
         style.spacing.button_padding = BUTTON_PADDING;
+        let fonts = crate::text_sizes();
+        style.text_styles.insert(
+            egui::TextStyle::Small,
+            egui::FontId::proportional(fonts.legend),
+        );
+        style.text_styles.insert(
+            egui::TextStyle::Body,
+            egui::FontId::proportional(fonts.body),
+        );
+        style.text_styles.insert(
+            egui::TextStyle::Button,
+            egui::FontId::proportional(fonts.button),
+        );
+        style.text_styles.insert(
+            egui::TextStyle::Heading,
+            egui::FontId::proportional(fonts.heading),
+        );
+        style.text_styles.insert(
+            egui::TextStyle::Monospace,
+            egui::FontId::monospace(fonts.monospace),
+        );
     });
+}
+
+/// Les apps egui n’embarquent que les polices epaint. Le nom choisi dans `font_faces` passe en tête.
+fn install_font_faces(ctx: &egui::Context) {
+    let faces = crate::palette_config::font_faces();
+    let mut fonts = egui::FontDefinitions::default();
+    promote_face(&mut fonts, egui::FontFamily::Proportional, &faces.proportional);
+    promote_face(&mut fonts, egui::FontFamily::Monospace, &faces.monospace);
+    ctx.set_fonts(fonts);
+}
+
+fn promote_face(fonts: &mut egui::FontDefinitions, family: egui::FontFamily, name: &str) {
+    let Some(list) = fonts.families.get_mut(&family) else {
+        return;
+    };
+    if let Some(index) = list.iter().position(|item| item == name) {
+        let chosen = list.remove(index);
+        list.insert(0, chosen);
+    }
 }
 
 fn pin_egui_theme(ctx: &egui::Context, mode: ThemeMode) {

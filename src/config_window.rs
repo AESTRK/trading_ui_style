@@ -7,7 +7,7 @@ use eframe::egui::{self, FontId, RichText};
 use serde_json::Value;
 
 use crate::egui_theme;
-use crate::TEXT_SIZES;
+use crate::text_sizes;
 
 /// Hauteur alignée barre IPC / champs read-only (emergency_panel, …).
 pub const TOOLBAR_CONTROL_HEIGHT: f32 = 24.0;
@@ -150,7 +150,7 @@ pub fn toolbar_styled_button(label: RichText) -> egui::Button<'static> {
 /// Bouton toolbar : ouvre Config Manager sur la section persist de cette app.
 pub fn config_manager_toolbar_button(ui: &mut egui::Ui, crate_app_id: &str) -> bool {
     let response = ui.add(toolbar_styled_button(
-        RichText::new(MENU_CONFIG_LABEL).font(FontId::proportional(TEXT_SIZES.toolbar)),
+        RichText::new(MENU_CONFIG_LABEL).font(FontId::proportional(text_sizes().toolbar)),
     ));
     if response.clicked() {
         open_config_manager_for_crate(crate_app_id);

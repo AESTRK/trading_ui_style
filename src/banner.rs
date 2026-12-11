@@ -3,7 +3,7 @@
 use crate::banner_dismiss::{draw_banner_close_button, BannerDismissRegistry};
 use crate::config_window::TOOLBAR_CONTROL_HEIGHT;
 use crate::widgets::{draw_check_mark, draw_filled_dot, draw_pending_ring, draw_x_mark};
-use crate::{Rgb, TEXT_SIZES};
+use crate::{Rgb, text_sizes};
 use egui::{self, RichText, Sense, Vec2};
 use std::time::Duration;
 
@@ -39,7 +39,7 @@ fn draw_banner_title(ui: &mut egui::Ui, mark: BannerTitleMark, title: &str) {
     ui.label(
         RichText::new(title)
             .color(BANNER_TEXT)
-            .size(TEXT_SIZES.toolbar)
+            .size(text_sizes().toolbar)
             .strong(),
     );
 }
@@ -68,7 +68,7 @@ fn draw_banner_title_detail_row(
                 egui::Label::new(
                     RichText::new(detail)
                         .color(BANNER_TEXT.gamma_multiply(0.92))
-                        .size(TEXT_SIZES.status),
+                        .size(text_sizes().status),
                 )
                 .truncate()
                 .wrap_mode(egui::TextWrapMode::Truncate),
@@ -256,7 +256,7 @@ pub fn warning_bg(ctx: &egui::Context, base: Rgb) -> egui::Color32 {
 
 pub fn draw_ws_downtime_stats(ui: &mut egui::Ui, st: &WsDowntimeStats) {
     let text = BANNER_TEXT.gamma_multiply(0.92);
-    let size = TEXT_SIZES.status;
+    let size = text_sizes().status;
     let last = if st.last_disconnect_ts.is_empty() {
         "—".to_string()
     } else {
@@ -342,7 +342,7 @@ pub fn draw_feed_banner(
                             egui::Button::new(
                                 RichText::new(&btn.label)
                                     .color(btn.text_color)
-                                    .size(TEXT_SIZES.toolbar),
+                                    .size(text_sizes().toolbar),
                             )
                             .fill(btn.fill),
                         )
@@ -360,7 +360,7 @@ pub fn draw_feed_banner(
                         ui.label(
                             RichText::new(format!("{} {}", m.label, m.value))
                                 .color(BANNER_TEXT)
-                                .size(TEXT_SIZES.status)
+                                .size(text_sizes().status)
                                 .monospace(),
                         );
                     }
@@ -545,7 +545,7 @@ pub fn draw_secondary_banner(ui: &mut egui::Ui, banner: &FeedBanner, subline: Op
                         egui::Label::new(
                             RichText::new(&banner.detail)
                                 .color(BANNER_TEXT.gamma_multiply(0.92))
-                                .size(TEXT_SIZES.status),
+                                .size(text_sizes().status),
                         )
                         .wrap(),
                     );
@@ -554,7 +554,7 @@ pub fn draw_secondary_banner(ui: &mut egui::Ui, banner: &FeedBanner, subline: Op
                     ui.label(
                         RichText::new(sub)
                             .color(BANNER_TEXT.gamma_multiply(0.88))
-                            .size(TEXT_SIZES.status),
+                            .size(text_sizes().status),
                     );
                 }
             });

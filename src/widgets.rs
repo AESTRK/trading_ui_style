@@ -191,7 +191,7 @@ pub fn side_toggle_button(
     });
 
     let padding = Vec2::new(14.0, 7.0);
-    let font = FontId::proportional(13.0);
+    let font = FontId::proportional(crate::text_sizes().side_toggle);
     let layout_label = ui
         .painter()
         .layout(label.to_owned(), font.clone(), Color32::PLACEHOLDER, f32::INFINITY);

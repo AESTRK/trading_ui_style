@@ -5,7 +5,7 @@ use eframe::egui::{
 };
 
 use crate::config_window::{self, config_manager_toolbar_button, TOOLBAR_CONTROL_HEIGHT};
-use crate::TEXT_SIZES;
+use crate::text_sizes;
 
 /// Hauteur max du panneau toolbar (wrap ~2 lignes — pas de `ScrollArea` horizontale).
 /// Au-delà, egui réserve mal la hauteur → bande noire (viewport) sous la toolbar.
@@ -149,7 +149,7 @@ pub fn toolbar_row_status(
 
 /// Police toolbar standard (12 px proportional).
 pub fn toolbar_font() -> FontId {
-    FontId::proportional(TEXT_SIZES.toolbar)
+    FontId::proportional(text_sizes().toolbar)
 }
 
 /// Hauteur d’interaction uniforme pour la ligne toolbar (boutons, menus, onglets).

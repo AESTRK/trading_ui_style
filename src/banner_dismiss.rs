@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use egui::{self, RichText, Sense, Vec2};
 
 use crate::widgets::draw_x_mark;
-use crate::TEXT_SIZES;
+use crate::text_sizes;
 
 #[derive(Clone, Default)]
 pub struct BannerDismissRegistry {
@@ -126,7 +126,7 @@ pub fn draw_dismissible_warning_row(
                 ui.label(
                     RichText::new(text)
                         .color(color)
-                        .size(TEXT_SIZES.status),
+                        .size(text_sizes().status),
                 );
             });
         });

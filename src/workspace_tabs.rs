@@ -5,7 +5,7 @@ use eframe::egui::{self, Color32, FontId, RichText, Sense, Stroke, Ui};
 use crate::config_window::TOOLBAR_CONTROL_HEIGHT;
 use crate::egui_theme::{color, theme_mode_ctx};
 use crate::toolbar::toolbar_font;
-use crate::{palette, TEXT_SIZES};
+use crate::{palette, text_sizes};
 
 #[derive(Debug, Clone)]
 pub struct WorkspaceTabStyle {
@@ -25,7 +25,7 @@ impl Default for WorkspaceTabStyle {
             inactive_text: Color32::GRAY,
             underline: Color32::WHITE,
             item_spacing: 20.0,
-            font: FontId::proportional(TEXT_SIZES.table),
+            font: FontId::proportional(text_sizes().table),
             in_toolbar: false,
         }
     }
@@ -39,7 +39,7 @@ pub fn workspace_tab_style_from_ui(ui: &Ui) -> WorkspaceTabStyle {
         inactive_text: color(p.muted),
         underline: color(p.text),
         item_spacing: 20.0,
-        font: FontId::proportional(TEXT_SIZES.table),
+        font: FontId::proportional(text_sizes().table),
         in_toolbar: false,
     }
 }

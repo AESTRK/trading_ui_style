@@ -132,6 +132,54 @@ pub struct TradingTextSizes {
     pub chart_label: f32,
     pub small_chart_title: f32,
     pub status: f32,
+    pub button: f32,
+    pub body: f32,
+    pub legend: f32,
+    pub monospace: f32,
+    pub caption: f32,
+    pub side_toggle: f32,
+    pub orderbook_waiting: f32,
+    pub orderbook_tick: f32,
+    pub tooltip_section: f32,
+    pub mini_chart_title: f32,
+    pub session_title: f32,
+    pub emphasis: f32,
+    pub price_emphasis: f32,
+    pub detail_title: f32,
+    pub kpi: f32,
+    pub stat_value: f32,
+    pub catalog_header: f32,
+}
+
+impl TradingTextSizes {
+    pub const fn orders_defaults() -> Self {
+        Self {
+            toolbar: 12.0,
+            table: 11.0,
+            table_header: 11.5,
+            heading: 18.0,
+            chart_label: 10.0,
+            small_chart_title: 13.5,
+            status: 11.0,
+            button: 12.5,
+            body: 12.5,
+            legend: 9.0,
+            monospace: 12.0,
+            caption: 11.5,
+            side_toggle: 13.0,
+            orderbook_waiting: 14.0,
+            orderbook_tick: 10.5,
+            tooltip_section: 10.5,
+            mini_chart_title: 16.5,
+            session_title: 16.0,
+            emphasis: 20.0,
+            price_emphasis: 17.0,
+            detail_title: 15.0,
+            kpi: 26.0,
+            stat_value: 22.0,
+            catalog_header: 24.0,
+        }
+    }
 }
 
 /// Incrémenter dans le référentiel `ui_palette.json` (`semantic_epoch`) — invalide les caches GUI.
@@ -290,15 +338,10 @@ pub use table_state::{
 pub use egui_theme::{ui_color_cache_key, UiColorCacheKey};
 pub use ui_palette::{ui_palette_ctx, ui_palette_mode, ui_palette_ui, UiPalette};
 
-pub const TEXT_SIZES: TradingTextSizes = TradingTextSizes {
-    toolbar: 12.0,
-    table: 11.0,
-    table_header: 11.5,
-    heading: 18.0,
-    chart_label: 10.0,
-    small_chart_title: 13.5,
-    status: 11.0,
-};
+/// Tailles lues dans `ui_palette.json` → `fonts` (Config Manager → Police).
+pub fn text_sizes() -> TradingTextSizes {
+    palette_config::text_sizes()
+}
 
 pub fn palette(mode: ThemeMode) -> TradingPalette {
     palette_config::trading_palette(mode)
