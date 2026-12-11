@@ -249,6 +249,7 @@ fn default_hdr_off() -> String {
 
 fn parse_window_hdr(raw: &str) -> WindowHdr {
     match raw.trim().to_ascii_lowercase().as_str() {
+        "on" => WindowHdr::On,
         "system" => WindowHdr::System,
         _ => WindowHdr::Off,
     }
@@ -546,9 +547,11 @@ pub fn font_faces() -> FontFaceNames {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WindowHdr {
-    /// Fenêtres egui forcées en sRGB, sans gamme étendue. Réglages Système inchangés.
+    /// Fenêtres egui en sRGB, gamme étendue coupée. Réglages Système inchangés.
     Off,
-    /// Laisser AppKit choisir (profil écran, y compris HDR).
+    /// Fenêtres egui en sRGB étendu, gamme étendue demandée. Réglages Système inchangés.
+    On,
+    /// Laisser AppKit choisir (profil écran).
     System,
 }
 
