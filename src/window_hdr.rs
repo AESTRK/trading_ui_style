@@ -1,7 +1,15 @@
 //! HDR des fenêtres egui. Ne touche jamais les Réglages Système du Mac :
 //! seulement le profil couleur des `NSWindow` de ce processus.
+//!
+//! AppKit n’est touché que quand le mode change, ou quand une fenêtre nouvelle
+//! apparaît (au plus toutes les 500 ms). `setColorSpace` à chaque frame faisait
+//! sauter le rendu.
 
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::collections::HashSet;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+use once_cell::sync::Lazy;
 
 use crate::palette_config::{self, WindowHdr};
 
@@ -10,9 +18,23 @@ const HDR_OFF: u8 = 1;
 const HDR_ON: u8 = 2;
 const HDR_SYSTEM: u8 = 3;
 
-static LAST_APPLIED: AtomicU8 = AtomicU8::new(HDR_UNKNOWN);
+const RESCAN: Duration = Duration::from_millis(500);
 
-/// À appeler sur le thread UI. Les nouvelles fenêtres du processus reçoivent le même réglage.
+struct HdrState {
+    mode: u8,
+    tagged: HashSet<isize>,
+    scanned: Option<Instant>,
+}
+
+static STATE: Lazy<Mutex<HdrState>> = Lazy::new(|| {
+    Mutex::new(HdrState {
+        mode: HDR_UNKNOWN,
+        tagged: HashSet::new(),
+        scanned: None,
+    })
+});
+
+/// À appeler sur le thread UI. Ne retouche pas une fenêtre déjà marquée.
 pub fn apply_window_hdr() {
     let mode = palette_config::window_hdr();
     let code = match mode {
@@ -20,16 +42,31 @@ pub fn apply_window_hdr() {
         WindowHdr::On => HDR_ON,
         WindowHdr::System => HDR_SYSTEM,
     };
-    let previous = LAST_APPLIED.swap(code, Ordering::Relaxed);
-    match mode {
-        WindowHdr::Off => apply_macos(SurfaceHdr::Off),
-        WindowHdr::On => apply_macos(SurfaceHdr::On),
-        WindowHdr::System => {
-            if previous == HDR_OFF || previous == HDR_ON {
-                apply_macos(SurfaceHdr::System);
-            }
-        }
+    let Ok(mut state) = STATE.lock() else {
+        return;
+    };
+    let changed = state.mode != code;
+    let due = state.scanned.is_none_or(|t| t.elapsed() >= RESCAN);
+    if !changed && !due {
+        return;
     }
+    if changed {
+        state.tagged.clear();
+        state.mode = code;
+    }
+    state.scanned = Some(Instant::now());
+    let surface = match mode {
+        WindowHdr::Off => SurfaceHdr::Off,
+        WindowHdr::On => SurfaceHdr::On,
+        WindowHdr::System => {
+            if !changed {
+                return;
+            }
+            SurfaceHdr::System
+        }
+    };
+    let tagged = &mut state.tagged;
+    apply_macos(surface, tagged);
 }
 
 #[derive(Clone, Copy)]
@@ -45,15 +82,23 @@ use objc2_app_kit::{NSApplication, NSColorSpace, NSWindow};
 use objc2_foundation::MainThreadMarker;
 
 #[cfg(target_os = "macos")]
-fn apply_macos(mode: SurfaceHdr) {
+fn apply_macos(mode: SurfaceHdr, tagged: &mut HashSet<isize>) {
     let Some(mtm) = MainThreadMarker::new() else {
         return;
     };
     let app = NSApplication::sharedApplication(mtm);
     let windows = app.windows();
+    let mut live = HashSet::with_capacity(windows.len());
     for window in windows.iter() {
+        let number = unsafe { window.windowNumber() };
+        live.insert(number);
+        if tagged.contains(&number) && !matches!(mode, SurfaceHdr::System) {
+            continue;
+        }
         tag_window(window, mode);
+        tagged.insert(number);
     }
+    tagged.retain(|number| live.contains(number));
 }
 
 #[cfg(target_os = "macos")]
@@ -88,4 +133,4 @@ fn tag_window(window: &NSWindow, mode: SurfaceHdr) {
 }
 
 #[cfg(not(target_os = "macos"))]
-fn apply_macos(_mode: SurfaceHdr) {}
+fn apply_macos(_mode: SurfaceHdr, _tagged: &mut HashSet<isize>) {}

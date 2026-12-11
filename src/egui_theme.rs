@@ -363,9 +363,22 @@ fn apply_system_visuals_inner(ctx: &egui::Context) {
         return;
     }
     palette_config::refresh_if_palette_referential_changed();
+    let generation = palette_generation();
+    if let Some(mode) = applied_mode() {
+        let fixed = match palette_config::appearance() {
+            UiAppearance::Dark => Some(ThemeMode::Dark),
+            UiAppearance::Light => Some(ThemeMode::Light),
+            UiAppearance::System => None,
+        };
+        if fixed == Some(mode)
+            && LAST_APPLIED_PALETTE_GENERATION.load(Ordering::Relaxed) == generation
+        {
+            pin_egui_theme(ctx, mode);
+            return;
+        }
+    }
     let mode = resolve_mode(ctx);
     publish_mode(mode);
-    let generation = palette_generation();
     if LAST_APPLIED_PALETTE_GENERATION.load(Ordering::Relaxed) != generation {
         install_stack_styles(ctx);
         LAST_APPLIED_PALETTE_GENERATION.store(generation, Ordering::Relaxed);

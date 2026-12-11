@@ -5,7 +5,7 @@ use std::fs;
 use std::hash::{Hash, Hasher};
 use std::path::Path;
 use std::sync::atomic::{AtomicU32, AtomicU8, Ordering};
-use std::sync::{Mutex, RwLock};
+use std::sync::{Mutex, OnceLock, RwLock};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
@@ -32,6 +32,8 @@ static ACTIVE: Lazy<RwLock<LoadedPalette>> = Lazy::new(|| {
 
 static PALETTE_GENERATION: AtomicU32 = AtomicU32::new(0);
 static APPEARANCE_BITS: AtomicU8 = AtomicU8::new(0);
+static LAST_PALETTE_PROBE_MS: AtomicU32 = AtomicU32::new(0);
+static PALETTE_PROBE_ORIGIN: OnceLock<Instant> = OnceLock::new();
 
 const APPEARANCE_SYSTEM: u8 = 0;
 const APPEARANCE_LIGHT: u8 = 1;
@@ -592,6 +594,12 @@ pub fn parse_appearance(raw: &str) -> Result<UiAppearance> {
 
 /// `true` si le délai mini entre deux sondes est écoulé (fichier relu, même si inchangé).
 pub fn refresh_if_palette_referential_changed() -> bool {
+    let origin = PALETTE_PROBE_ORIGIN.get_or_init(Instant::now);
+    let elapsed = origin.elapsed().as_millis().min(u128::from(u32::MAX)) as u32;
+    let last = LAST_PALETTE_PROBE_MS.load(Ordering::Relaxed);
+    if u128::from(elapsed.saturating_sub(last)) < PALETTE_PROBE_MIN.as_millis() {
+        return false;
+    }
     let Ok(mut probe) = LAST_PALETTE_PROBE.lock() else {
         return false;
     };
@@ -600,6 +608,7 @@ pub fn refresh_if_palette_referential_changed() -> bool {
         return false;
     }
     *probe = now;
+    LAST_PALETTE_PROBE_MS.store(elapsed, Ordering::Relaxed);
 
     let Some(path) = referential_path_buf() else {
         return true;
