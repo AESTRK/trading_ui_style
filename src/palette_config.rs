@@ -260,7 +260,7 @@ fn default_hdr_chroma() -> f32 {
 }
 
 fn default_pnl_flat_abs() -> f64 {
-    1.0
+    0.01
 }
 
 fn parse_window_hdr(raw: &str) -> WindowHdr {

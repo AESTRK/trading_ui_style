@@ -1,9 +1,8 @@
-//! HDR des fenêtres egui. Ne touche jamais les Réglages Système du Mac :
-//! seulement le profil couleur des `NSWindow` de ce processus.
+//! HDR des fenêtres egui. Ne touche jamais les Réglages Système du Mac.
 //!
-//! AppKit n’est touché que quand le mode change, ou quand une fenêtre nouvelle
-//! apparaît (au plus toutes les 500 ms). `setColorSpace` à chaque frame faisait
-//! sauter le rendu.
+//! On ne fait plus que `setColorSpace` sur les `NSWindow` de ce processus.
+//! `setWantsLayer` / `wantsExtendedDynamicRangeOpenGLSurface` sur une vue OpenGL
+//! (glutin) avale les clics : la souris a l’air bloquée dans toute la stack.
 
 use std::collections::HashSet;
 use std::sync::Mutex;
@@ -116,18 +115,6 @@ fn tag_window(window: &NSWindow, mode: SurfaceHdr) {
             SurfaceHdr::System => {
                 window.setColorSpace(None);
             }
-        }
-        let Some(view) = window.contentView() else {
-            return;
-        };
-        let edr = matches!(mode, SurfaceHdr::On);
-        view.setWantsExtendedDynamicRangeOpenGLSurface(edr);
-        if matches!(mode, SurfaceHdr::System) {
-            return;
-        }
-        view.setWantsLayer(true);
-        if let Some(layer) = view.layer() {
-            layer.setWantsExtendedDynamicRangeContent(edr);
         }
     }
 }
