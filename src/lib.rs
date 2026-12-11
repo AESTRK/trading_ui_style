@@ -9,6 +9,7 @@ pub mod egui_theme;
 pub mod gui_refresh;
 pub mod issues;
 pub mod launcher;
+pub mod window_hdr;
 pub mod order_amount_format;
 pub mod order_grid;
 pub mod orders_table;

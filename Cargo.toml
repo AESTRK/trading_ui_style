@@ -22,3 +22,8 @@ chrono = "0.4"
 eframe = { version = "0.31", optional = true, default-features = true }
 winit = { version = "0.30", optional = true, default-features = true }
 libc = { version = "0.2", optional = true }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.5.2"
+objc2-app-kit = { version = "0.2.2", features = ["NSApplication", "NSColorSpace", "NSResponder", "NSView", "NSWindow", "objc2-quartz-core"] }
+objc2-foundation = "0.2.2"

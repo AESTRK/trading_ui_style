@@ -10,6 +10,7 @@ struct StackClearColorApp<'a>(Box<dyn App + 'a>);
 impl<'a> App for StackClearColorApp<'a> {
     fn update(&mut self, ctx: &egui::Context, frame: &mut Frame) {
         crate::egui_theme::apply_system_visuals(ctx);
+        crate::window_hdr::apply_window_hdr();
         self.0.update(ctx, frame);
     }
 

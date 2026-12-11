@@ -58,6 +58,7 @@ pub struct LoadedPalette {
     pub chart: ChartPalette,
     pub fonts: crate::TradingTextSizes,
     pub font_faces: FontFaceNames,
+    pub window_hdr: WindowHdr,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -207,6 +208,8 @@ struct ReferentialDoc {
     fonts: JsonFonts,
     #[serde(default)]
     font_faces: JsonFontFaces,
+    #[serde(default = "default_hdr_off")]
+    hdr: String,
 }
 
 #[derive(Clone, Debug)]
@@ -237,6 +240,17 @@ impl JsonFontFaces {
             proportional: builtin_face(&self.proportional, "Ubuntu-Light"),
             monospace: builtin_face(&self.monospace, "Hack"),
         }
+    }
+}
+
+fn default_hdr_off() -> String {
+    "off".to_string()
+}
+
+fn parse_window_hdr(raw: &str) -> WindowHdr {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "system" => WindowHdr::System,
+        _ => WindowHdr::Off,
     }
 }
 
@@ -310,7 +324,7 @@ impl Default for JsonFonts {
 
 impl JsonFonts {
     fn into_sizes(self) -> crate::TradingTextSizes {
-        let clamp = |v: f32| v.clamp(6.0, 48.0);
+        let clamp = |v: f32| v.clamp(1.0, 96.0);
         crate::TradingTextSizes {
             toolbar: clamp(self.toolbar),
             table: clamp(self.table),
@@ -530,6 +544,18 @@ pub fn font_faces() -> FontFaceNames {
     active().font_faces.clone()
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WindowHdr {
+    /// Fenêtres egui forcées en sRGB, sans gamme étendue. Réglages Système inchangés.
+    Off,
+    /// Laisser AppKit choisir (profil écran, y compris HDR).
+    System,
+}
+
+pub fn window_hdr() -> WindowHdr {
+    active().window_hdr
+}
+
 pub fn palette_generation() -> u32 {
     PALETTE_GENERATION.load(Ordering::Relaxed)
 }
@@ -676,6 +702,7 @@ impl ReferentialDoc {
             chart: chart_from_json(self.chart),
             fonts: self.fonts.into_sizes(),
             font_faces: self.font_faces.into_names(),
+            window_hdr: parse_window_hdr(&self.hdr),
         }
     }
 }
