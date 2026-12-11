@@ -118,13 +118,13 @@ pub fn toolbar_readonly_chip(
     fill: egui::Color32,
     stroke: egui::Color32,
 ) -> egui::Response {
-    ui.add_enabled(
-        false,
+    ui.add(
         egui::Button::new(label)
             .fill(fill)
             .stroke(Stroke::new(1.0_f32, stroke))
             .corner_radius(4.0)
-            .min_size(egui::vec2(width, TOOLBAR_CONTROL_HEIGHT)),
+            .min_size(egui::vec2(width, TOOLBAR_CONTROL_HEIGHT))
+            .sense(egui::Sense::hover()),
     )
 }
 

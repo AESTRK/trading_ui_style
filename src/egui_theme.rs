@@ -214,6 +214,12 @@ pub fn visuals_from_palette(mode: ThemeMode, trading: TradingPalette) -> egui::V
     visuals.widgets.hovered.bg_fill = color(trading.widget_hovered);
     visuals.widgets.active.bg_fill = color(trading.widget_active);
     visuals.widgets.open.bg_fill = color(trading.widget_open);
+    // egui peint les boutons avec `weak_bg_fill`, pas `bg_fill`.
+    visuals.widgets.noninteractive.weak_bg_fill = color(trading.panel_fill);
+    visuals.widgets.inactive.weak_bg_fill = color(trading.widget_inactive);
+    visuals.widgets.hovered.weak_bg_fill = color(trading.widget_hovered);
+    visuals.widgets.active.weak_bg_fill = color(trading.widget_active);
+    visuals.widgets.open.weak_bg_fill = color(trading.widget_open);
     visuals.selection.bg_fill = color(trading.selection_bg);
     visuals.selection.stroke.color = color(trading.selection_stroke);
 

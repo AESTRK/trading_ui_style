@@ -3,7 +3,8 @@
 //! Pattern de référence : `orderbook` (`IssueJournal` + bandeau rouge / orange).
 
 use crate::banner_dismiss::with_dismiss_registry;
-use crate::issues::{IssueJournal, IssueSeverity, StackIssueBoard};
+use crate::issues::{catalog_event_for_banner, IssueJournal, IssueSeverity, StackIssueBoard};
+use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 pub const DEFAULT_ISSUE_TTL: Duration = Duration::from_secs(45);
@@ -91,6 +92,8 @@ impl AppIssueReporter {
             journal.push(severity, trimmed.to_string());
         }
         match severity {
+            IssueSeverity::Off => {}
+            IssueSeverity::Critical => app_runtime::critical!("{app_id} | {trimmed}"),
             IssueSeverity::Error => tracing::error!("{app_id} | {trimmed}"),
             IssueSeverity::Warning => tracing::warn!("{app_id} | {trimmed}"),
         }
@@ -150,7 +153,12 @@ pub fn show_resolved_banner(
 
 fn format_board_issues(board: &StackIssueBoard) -> String {
     let mut parts: Vec<&str> = Vec::new();
-    for line in board.errors().iter().chain(board.warnings()) {
+    for line in board
+        .criticals()
+        .iter()
+        .chain(board.errors())
+        .chain(board.warnings())
+    {
         let t = line.trim();
         if !t.is_empty() {
             parts.push(t);
@@ -159,14 +167,19 @@ fn format_board_issues(board: &StackIssueBoard) -> String {
     parts.join(" · ")
 }
 
-/// Mémorise les erreurs actives et affiche un flash vert quand elles disparaissent.
+#[derive(Debug)]
+struct ResolvedFlash {
+    text: String,
+    until: Instant,
+}
+
+/// Mémorise chaque ligne de bandeau et affiche un vert « RESOLU » par ligne qui disparaît.
 #[derive(Debug, Default)]
 pub struct IssueBannerController {
-    had_active_issues: bool,
-    resolved_until: Option<Instant>,
-    /// Dernier texte bandeau (erreurs / avertissements) avant disparition → détail « RESOLU ».
-    last_active_banner_text: String,
-    error_visible_since: Option<Instant>,
+    /// Clé stable (événement catalogue, sinon le texte) → premier affichage.
+    active_since: HashMap<String, Instant>,
+    last_text: HashMap<String, String>,
+    resolved: Vec<ResolvedFlash>,
 }
 
 impl IssueBannerController {
@@ -186,65 +199,93 @@ impl IssueBannerController {
         board: &StackIssueBoard,
         resolved_detail: &str,
     ) {
+        let _ = resolved_detail;
         self.on_board(board);
-        if board.has_errors() {
-            show_app_issues(ctx, app_display_name, board);
-            return;
+        let resolved = self.resolved_texts();
+        if !board.is_empty() || !resolved.is_empty() {
+            board.show_top_with_resolved(
+                ctx,
+                app_display_name,
+                &issue_error_title(app_display_name),
+                DEFAULT_WARNING_BANNER_TITLE,
+                &resolved,
+            );
         }
-        if self.showing_resolved() {
-            let title = resolved_alert_line(app_display_name);
-            let detail = if !self.last_active_banner_text.is_empty() {
-                self.last_active_banner_text.clone()
-            } else {
-                resolved_detail.trim().to_string()
-            };
-            show_resolved_banner(ctx, app_display_name, &title, &detail);
-            if let Some(until) = self.resolved_until {
-                let rem = until.saturating_duration_since(Instant::now());
-                if rem > Duration::ZERO {
-                    ctx.request_repaint_after(rem);
-                }
+        if let Some(until) = self.resolved.iter().map(|r| r.until).min() {
+            let rem = until.saturating_duration_since(Instant::now());
+            if rem > Duration::ZERO {
+                ctx.request_repaint_after(rem);
             }
-            return;
-        }
-        if !board.is_empty() {
-            show_app_issues(ctx, app_display_name, board);
         }
     }
 
     fn on_board(&mut self, board: &StackIssueBoard) {
-        let issues_active = !board.is_empty();
-        if issues_active {
-            self.resolved_until = None;
-            self.last_active_banner_text = format_board_issues(board);
-            if board.has_errors() && self.error_visible_since.is_none() {
-                self.error_visible_since = Some(Instant::now());
-            }
-        } else if self.had_active_issues {
-            let visible_long_enough = self
-                .error_visible_since
-                .is_some_and(|s| s.elapsed() >= MIN_ERROR_VISIBLE_BEFORE_RESOLVED);
-            if visible_long_enough {
-                self.resolved_until =
-                    Some(Instant::now() + Duration::from_secs_f64(DEFAULT_RESOLVED_BANNER_SECS));
-            }
-            self.error_visible_since = None;
+        let now = Instant::now();
+        let current = board_line_keys(board);
+        for (key, text) in &current {
+            self.active_since.entry(key.clone()).or_insert(now);
+            self.last_text.insert(key.clone(), text.clone());
         }
-        self.had_active_issues = issues_active;
-        if let Some(until) = self.resolved_until {
-            if Instant::now() >= until {
-                self.resolved_until = None;
+        let gone: Vec<String> = self
+            .active_since
+            .keys()
+            .filter(|key| !current.contains_key(key.as_str()))
+            .cloned()
+            .collect();
+        for key in gone {
+            let since = self.active_since.remove(&key);
+            let text = self.last_text.remove(&key).unwrap_or(key);
+            let long_enough = since.is_some_and(|t| t.elapsed() >= MIN_ERROR_VISIBLE_BEFORE_RESOLVED);
+            let resolved_on = catalog_event_for_banner(&text)
+                .map(app_runtime::boot_alert_resolved_enabled)
+                .unwrap_or(true);
+            if long_enough && resolved_on {
+                self.resolved.push(ResolvedFlash {
+                    text,
+                    until: now + Duration::from_secs_f64(DEFAULT_RESOLVED_BANNER_SECS),
+                });
             }
         }
+        self.resolved.retain(|flash| {
+            now < flash.until && !current.values().any(|text| text == &flash.text)
+        });
+    }
+
+    fn resolved_texts(&self) -> Vec<String> {
+        let now = Instant::now();
+        self.resolved
+            .iter()
+            .filter(|flash| now < flash.until)
+            .map(|flash| flash.text.clone())
+            .collect()
     }
 
     fn showing_resolved(&self) -> bool {
-        self.resolved_until
-            .is_some_and(|until| Instant::now() < until)
+        self.resolved.iter().any(|flash| Instant::now() < flash.until)
     }
 }
 
-/// Bandeau top rouge / orange + repaint pour clignotement.
+fn board_line_keys(board: &StackIssueBoard) -> HashMap<String, String> {
+    let mut out = HashMap::new();
+    for line in board
+        .criticals()
+        .iter()
+        .chain(board.errors())
+        .chain(board.warnings())
+    {
+        let text = line.trim();
+        if text.is_empty() {
+            continue;
+        }
+        let key = catalog_event_for_banner(text)
+            .unwrap_or(text)
+            .to_string();
+        out.insert(key, text.to_string());
+    }
+    out
+}
+
+/// Bandeau top : critique blanc sur noir, erreur rouge, avertissement orange.
 pub fn show_app_issues(ctx: &egui::Context, app_display_name: &str, board: &StackIssueBoard) {
     if board.is_empty() {
         return;
@@ -427,17 +468,39 @@ mod tests {
         let mut board = StackIssueBoard::new();
         board.push_error("Binance indisponible");
         ctrl.on_board(&board);
-        ctrl.error_visible_since =
-            Some(Instant::now() - MIN_ERROR_VISIBLE_BEFORE_RESOLVED - Duration::from_millis(1));
+        if let Some(since) = ctrl.active_since.get_mut("Binance indisponible") {
+            *since = Instant::now() - MIN_ERROR_VISIBLE_BEFORE_RESOLVED - Duration::from_millis(1);
+        }
         assert!(!ctrl.showing_resolved());
 
         board = StackIssueBoard::new();
         ctrl.on_board(&board);
         assert!(ctrl.showing_resolved());
+        assert_eq!(ctrl.resolved_texts(), vec!["Binance indisponible".to_string()]);
 
         board.push_error("retour en erreur");
         ctrl.on_board(&board);
-        assert!(!ctrl.showing_resolved());
+        assert!(ctrl.showing_resolved());
+        assert_eq!(ctrl.resolved_texts(), vec!["Binance indisponible".to_string()]);
+    }
+
+    #[test]
+    fn resolved_flash_is_per_line_while_another_alert_stays() {
+        let mut ctrl = IssueBannerController::default();
+        let mut board = StackIssueBoard::new();
+        board.push_error("Binance indisponible");
+        board.push_warning("carnets en retard");
+        ctrl.on_board(&board);
+        for since in ctrl.active_since.values_mut() {
+            *since = Instant::now() - MIN_ERROR_VISIBLE_BEFORE_RESOLVED - Duration::from_millis(1);
+        }
+
+        board = StackIssueBoard::new();
+        board.push_warning("carnets en retard");
+        ctrl.on_board(&board);
+        assert!(ctrl.showing_resolved());
+        assert_eq!(ctrl.resolved_texts(), vec!["Binance indisponible".to_string()]);
+        assert!(!board.is_empty());
     }
 
     #[test]

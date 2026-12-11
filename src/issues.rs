@@ -9,30 +9,44 @@ pub fn show_issue_panel(
     ctx: &egui::Context,
     panel_id: egui::Id,
     app_id: &str,
+    critical_title: &str,
+    criticals: &[String],
     error_title: &str,
     errors: &[String],
     warning_title: &str,
     warnings: &[String],
+    resolved: &[String],
 ) {
-    if errors.is_empty() && warnings.is_empty() {
+    if criticals.is_empty() && errors.is_empty() && warnings.is_empty() && resolved.is_empty() {
         return;
     }
     with_dismiss_registry(ctx, app_id, |reg| {
+        let critical_detail = criticals.join(" · ");
         let error_detail = errors.join(" · ");
         let warning_detail = warnings.join(" · ");
+        let show_critical =
+            !criticals.is_empty() && !reg.is_dismissed_content("critical", &critical_detail);
         let show_errors = !errors.is_empty() && !reg.is_dismissed_content("error", &error_detail);
         let show_warnings =
             !warnings.is_empty() && !reg.is_dismissed_content("warning", &warning_detail);
-        if !show_errors && !show_warnings {
+        let visible_resolved = resolved
+            .iter()
+            .filter(|line| !reg.is_dismissed_content("resolved", line))
+            .count();
+        if !show_critical && !show_errors && !show_warnings && visible_resolved == 0 {
             return;
         }
         let mut strips = 0u8;
+        if show_critical {
+            strips += 1;
+        }
         if show_errors {
             strips += 1;
         }
         if show_warnings {
             strips += 1;
         }
+        strips = strips.saturating_add(visible_resolved.min(255) as u8);
         let panel_h = crate::banner::issue_panel_exact_height(strips);
         egui::TopBottomPanel::top(panel_id)
             .resizable(false)
@@ -46,10 +60,13 @@ pub fn show_issue_panel(
                 ui,
                 ctx,
                 app_id,
+                critical_title,
+                criticals,
                 error_title,
                 errors,
                 warning_title,
                 warnings,
+                resolved,
                 reg,
             );
             crate::egui_theme::fill_top_stack_remainder(ui);
@@ -62,8 +79,12 @@ pub fn show_issue_panel(
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum IssueSeverity {
+    /// Bandeau blanc sur fond noir (clair et sombre).
+    Critical,
     Error,
     Warning,
+    /// Catalogue Alertes & seuils à `off` — pas de bandeau.
+    Off,
 }
 
 #[derive(Debug, Clone)]
@@ -100,7 +121,7 @@ impl IssueJournal {
     /// `dedupe_key` regroupe les variantes (ex. age_sec changeant) en une seule entrée.
     pub fn push_keyed(&mut self, severity: IssueSeverity, text: String, dedupe_key: Option<&str>) {
         let text = text.trim();
-        if text.is_empty() {
+        if text.is_empty() || severity == IssueSeverity::Off {
             return;
         }
         let key = dedupe_key.unwrap_or(text).trim();
@@ -113,8 +134,12 @@ impl IssueJournal {
         }) {
             existing.text = text.to_string();
             existing.at = now;
-            if severity == IssueSeverity::Error {
-                existing.severity = IssueSeverity::Error;
+            match severity {
+                IssueSeverity::Critical => existing.severity = IssueSeverity::Critical,
+                IssueSeverity::Error if existing.severity != IssueSeverity::Critical => {
+                    existing.severity = IssueSeverity::Error;
+                }
+                _ => {}
             }
             return;
         }
@@ -153,6 +178,7 @@ impl IssueJournal {
 /// Bandeau empilé erreur / avertissement (sans journal TTL).
 #[derive(Debug, Default)]
 pub struct StackIssueBoard {
+    criticals: Vec<String>,
     errors: Vec<String>,
     warnings: Vec<String>,
 }
@@ -189,15 +215,32 @@ impl StackIssueBoard {
     }
 
     pub fn push_fragment(&mut self, text: impl Into<String>) {
-        append_classified_fragment(&mut self.errors, &mut self.warnings, text.into());
+        append_classified_fragment(
+            &mut self.criticals,
+            &mut self.errors,
+            &mut self.warnings,
+            text.into(),
+        );
     }
 
     pub fn push_error(&mut self, text: impl Into<String>) {
-        push_unique_line(&mut self.errors, text.into());
+        deliver_banner_line(
+            &mut self.criticals,
+            &mut self.errors,
+            &mut self.warnings,
+            text.into(),
+            IssueSeverity::Error,
+        );
     }
 
     pub fn push_warning(&mut self, text: impl Into<String>) {
-        push_unique_line(&mut self.warnings, text.into());
+        deliver_banner_line(
+            &mut self.criticals,
+            &mut self.errors,
+            &mut self.warnings,
+            text.into(),
+            IssueSeverity::Warning,
+        );
     }
 
     pub fn push_optional(&mut self, text: Option<String>) {
@@ -207,11 +250,15 @@ impl StackIssueBoard {
     }
 
     pub fn is_empty(&self) -> bool {
-        self.errors.is_empty() && self.warnings.is_empty()
+        self.criticals.is_empty() && self.errors.is_empty() && self.warnings.is_empty()
     }
 
     pub fn has_errors(&self) -> bool {
-        !self.errors.is_empty()
+        !self.criticals.is_empty() || !self.errors.is_empty()
+    }
+
+    pub fn criticals(&self) -> &[String] {
+        &self.criticals
     }
 
     pub fn errors(&self) -> &[String] {
@@ -238,6 +285,9 @@ impl StackIssueBoard {
 
     /// Fusionne un autre bandeau (ex. connectivité hub) sans second panneau top egui.
     pub fn merge_board(&mut self, other: &StackIssueBoard) {
+        for line in other.criticals() {
+            self.push_fragment(line.clone());
+        }
         for line in other.errors() {
             self.push_error(line.clone());
         }
@@ -247,7 +297,25 @@ impl StackIssueBoard {
     }
 
     pub fn show_top(&self, ctx: &egui::Context, app_id: &str, error_title: &str, warning_title: &str) {
-        self.show_in_panel(ctx, egui::Id::new("stack_issue_banner"), app_id, error_title, warning_title);
+        self.show_top_with_resolved(ctx, app_id, error_title, warning_title, &[]);
+    }
+
+    pub fn show_top_with_resolved(
+        &self,
+        ctx: &egui::Context,
+        app_id: &str,
+        error_title: &str,
+        warning_title: &str,
+        resolved: &[String],
+    ) {
+        self.show_in_panel_with_resolved(
+            ctx,
+            egui::Id::new("stack_issue_banner"),
+            app_id,
+            error_title,
+            warning_title,
+            resolved,
+        );
     }
 
     /// Bandeau issues pour fenêtres egui secondaires (viewport dupliqué, etc.).
@@ -259,20 +327,37 @@ impl StackIssueBoard {
         error_title: &str,
         warning_title: &str,
     ) {
-        if self.is_empty() {
+        self.show_in_panel_with_resolved(ctx, panel_id, app_id, error_title, warning_title, &[]);
+    }
+
+    pub fn show_in_panel_with_resolved(
+        &self,
+        ctx: &egui::Context,
+        panel_id: impl Into<egui::Id>,
+        app_id: &str,
+        error_title: &str,
+        warning_title: &str,
+        resolved: &[String],
+    ) {
+        if self.is_empty() && resolved.is_empty() {
             return;
         }
+        let criticals = self.criticals.clone();
         let mut errors = self.errors.clone();
         let mut warnings = self.warnings.clone();
         compact_issue_lists_for_display(&mut errors, &mut warnings);
+        let critical_title = format!("CRITIQUE {app_id}");
         show_issue_panel(
             ctx,
             panel_id.into(),
             app_id,
+            &critical_title,
+            &criticals,
             error_title,
             &errors,
             warning_title,
             &warnings,
+            resolved,
         );
     }
 }
@@ -374,7 +459,95 @@ fn merge_connectivity_hub_fragments(errors: &mut Vec<String>, warnings: &mut Vec
     }
 }
 
+/// Phrases de bandeau déjà cataloguées dans Alertes & seuils.
+/// Le niveau (`off` / `warning` / `error` / `critical`) prime sur les mots-clés.
+pub(crate) fn catalog_event_for_banner(text: &str) -> Option<&'static str> {
+    let u = text.to_uppercase();
+    const RULES: &[(&str, &str)] = &[
+        ("CONNECTIVITY_HUB_UNAVAILABLE", "CONNECTIVITY_HUB_UNAVAILABLE"),
+        ("CONNECTIVITY HUB OFF", "CONNECTIVITY_HUB_UNAVAILABLE"),
+        ("CONNECTIVITY HUB EXPIR", "CONNECTIVITY_HUB_UNAVAILABLE"),
+        ("CONNECTIVITY_SIGNED_DISCONNECTED", "CONNECTIVITY_SIGNED_DISCONNECTED"),
+        ("CONNECTIVITY_DEGRADED", "CONNECTIVITY_DEGRADED"),
+        ("CONNECTIVITÉ DÉGRADÉE", "CONNECTIVITY_DEGRADED"),
+        ("CONNECTIVITE DEGRADEE", "CONNECTIVITY_DEGRADED"),
+        ("CURRENCY_HUB_SCOPE_UNAVAILABLE", "CURRENCY_HUB_SCOPE_UNAVAILABLE"),
+        ("STATICS CURRENCY OFF", "CURRENCY_HUB_SCOPE_UNAVAILABLE"),
+        ("STATICS_CURRENCY OFF", "CURRENCY_HUB_SCOPE_UNAVAILABLE"),
+        ("FX_STABLECOINS_UNAVAILABLE", "FX_STABLECOINS_UNAVAILABLE"),
+        ("FX_SNAPSHOT_EMPTY", "FX_SNAPSHOT_EMPTY"),
+        ("STATICS_UNAVAILABLE", "STATICS_UNAVAILABLE"),
+        ("STATICS ARRÊTÉ", "STATICS_UNAVAILABLE"),
+        ("STATICS ARRETE", "STATICS_UNAVAILABLE"),
+        ("KLINES_CACHE_UNAVAILABLE", "KLINES_CACHE_UNAVAILABLE"),
+        ("KLINES_CACHE OFF", "KLINES_CACHE_UNAVAILABLE"),
+        ("PORTFOLIO_BALANCE_FEED_DOWN", "PORTFOLIO_BALANCE_FEED_DOWN"),
+        ("BALANCE OFF", "PORTFOLIO_BALANCE_FEED_DOWN"),
+        ("PORTFOLIO_OPEN_LEDGER_DEGRADED", "PORTFOLIO_OPEN_LEDGER_DEGRADED"),
+        ("PORTFOLIO_BALANCES_EMPTY", "PORTFOLIO_BALANCES_EMPTY"),
+        (
+            "PORTFOLIO_PRICING_TRADING_CONTROL_UNAVAILABLE",
+            "PORTFOLIO_PRICING_TRADING_CONTROL_UNAVAILABLE",
+        ),
+        ("TRADING_CONTROL_ENSURE_FAILED", "TRADING_CONTROL_ENSURE_FAILED"),
+        ("TRADING_CONTROL_SCOPE_UNAVAILABLE", "TRADING_CONTROL_SCOPE_UNAVAILABLE"),
+        ("TRADING CONTROL OFF", "TRADING_CONTROL_SCOPE_UNAVAILABLE"),
+        ("TRADING CONTROL EXPIR", "TRADING_CONTROL_SCOPE_UNAVAILABLE"),
+        ("ORDERS_FILLS_FEED_DOWN", "ORDERS_FILLS_FEED_DOWN"),
+        ("FILL_CHAIN_ZMQ_STALE", "FILL_CHAIN_ZMQ_STALE"),
+        ("FILLS.V1", "ORDERS_FILLS_FEED_DOWN"),
+        ("ORDERS_OPEN_NOTIONAL_FEED_DOWN", "ORDERS_OPEN_NOTIONAL_FEED_DOWN"),
+        ("NOTIONNEL ORDRES OUVERTS", "ORDERS_OPEN_NOTIONAL_FEED_DOWN"),
+        ("MARKET_SNAPSHOT_FEED_DOWN", "MARKET_SNAPSHOT_FEED_DOWN"),
+        ("MARKET_SNAPSHOT_PUBLISHER OFF", "MARKET_SNAPSHOT_FEED_DOWN"),
+        ("RISK_SNAPSHOT_UNAVAILABLE", "RISK_SNAPSHOT_UNAVAILABLE"),
+        ("FLUX RISK PÉRIMÉ", "RISK_SNAPSHOT_UNAVAILABLE"),
+        ("FLUX RISK PERIME", "RISK_SNAPSHOT_UNAVAILABLE"),
+        ("RISK OFF", "RISK_SNAPSHOT_UNAVAILABLE"),
+    ];
+    RULES
+        .iter()
+        .find(|(needle, _)| u.contains(needle))
+        .map(|(_, event)| *event)
+}
+
+fn severity_from_alert_level(level: app_runtime::AlertLevel) -> IssueSeverity {
+    match level {
+        app_runtime::AlertLevel::Off => IssueSeverity::Off,
+        app_runtime::AlertLevel::Warning => IssueSeverity::Warning,
+        app_runtime::AlertLevel::Error => IssueSeverity::Error,
+        app_runtime::AlertLevel::Critical => IssueSeverity::Critical,
+    }
+}
+
+fn catalog_banner_severity(text: &str) -> Option<IssueSeverity> {
+    let event = catalog_event_for_banner(text)?;
+    Some(severity_from_alert_level(app_runtime::boot_alert_level(event)))
+}
+
+fn deliver_banner_line(
+    criticals: &mut Vec<String>,
+    errors: &mut Vec<String>,
+    warnings: &mut Vec<String>,
+    text: String,
+    fallback: IssueSeverity,
+) {
+    let text = text.trim();
+    if text.is_empty() {
+        return;
+    }
+    match catalog_banner_severity(text).unwrap_or(fallback) {
+        IssueSeverity::Off => {}
+        IssueSeverity::Critical => push_unique_line(criticals, text.to_string()),
+        IssueSeverity::Error => push_unique_line(errors, text.to_string()),
+        IssueSeverity::Warning => push_unique_line(warnings, text.to_string()),
+    }
+}
+
 pub fn classify_issue_severity(text: &str) -> IssueSeverity {
+    if let Some(severity) = catalog_banner_severity(text) {
+        return severity;
+    }
     let u = text.to_uppercase();
     const WARN_ONLY: &[&str] = &[
         "ORDERBOOK_RECEPTION_LATE",
@@ -454,6 +627,7 @@ pub fn push_unique_line(lines: &mut Vec<String>, text: String) {
 }
 
 pub fn append_classified_fragment(
+    criticals: &mut Vec<String>,
     errors: &mut Vec<String>,
     warnings: &mut Vec<String>,
     text: String,
@@ -462,10 +636,13 @@ pub fn append_classified_fragment(
     if text.is_empty() {
         return;
     }
-    match classify_issue_severity(text) {
-        IssueSeverity::Error => push_unique_line(errors, text.to_string()),
-        IssueSeverity::Warning => push_unique_line(warnings, text.to_string()),
-    }
+    deliver_banner_line(
+        criticals,
+        errors,
+        warnings,
+        text.to_string(),
+        classify_issue_severity(text),
+    );
 }
 
 pub fn split_banner_fragments(combined: &str) -> Vec<String> {
@@ -484,6 +661,9 @@ pub fn append_journal_to_board(
 ) {
     for (severity, text) in journal.active_records() {
         match severity {
+            IssueSeverity::Critical if board.criticals().len() < max_per_severity => {
+                board.push_fragment(text.to_string());
+            }
             IssueSeverity::Error if board.errors().len() < max_per_severity => {
                 board.push_error(text.to_string());
             }
@@ -528,10 +708,16 @@ mod tests {
     }
 
     #[test]
-    fn classify_statics_and_connect_as_error() {
+    fn classify_statics_arrete_follows_catalog() {
+        let expected = match app_runtime::boot_alert_level("STATICS_UNAVAILABLE") {
+            app_runtime::AlertLevel::Off => IssueSeverity::Off,
+            app_runtime::AlertLevel::Warning => IssueSeverity::Warning,
+            app_runtime::AlertLevel::Error => IssueSeverity::Error,
+            app_runtime::AlertLevel::Critical => IssueSeverity::Critical,
+        };
         assert_eq!(
             classify_issue_severity("STATICS ARRÊTÉ — publication expirée"),
-            IssueSeverity::Error
+            expected
         );
         assert_eq!(
             classify_issue_severity("WS_CONNECT_FAILED symbol=ADA/EUR err=429"),

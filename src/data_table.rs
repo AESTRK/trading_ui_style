@@ -12,11 +12,11 @@ pub struct TableHeaderEvent {
 
 pub const DEFAULT_ROW_HEIGHT: f32 = 17.0;
 pub const HEADER_BODY_GAP: f32 = 6.0;
-const CELL_PADDING_X: f32 = 6.0;
+const CELL_PADDING_X: f32 = 4.0;
 const SORT_INDICATOR_WIDTH: f32 = 10.0;
 
 pub fn column_spacing(ui: &Ui) -> f32 {
-    ui.spacing().item_spacing.x.max(12.0)
+    ui.spacing().item_spacing.x.max(8.0)
 }
 
 pub fn padded_cell(cell: Rect) -> Rect {

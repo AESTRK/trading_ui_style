@@ -435,17 +435,26 @@ pub fn draw_resolved_banner(
     );
 }
 
-/// Bandeaux empilés erreur (rouge) + avertissement (ambre).
+/// Bandeaux empilés : critique (blanc sur noir), erreur (rouge), avertissement (ambre).
 pub fn draw_stacked_issue_banners(
     ui: &mut egui::Ui,
     ctx: &egui::Context,
     app_id: &str,
+    critical_title: &str,
+    criticals: &[String],
     error_title: &str,
     errors: &[String],
     warning_title: &str,
     warnings: &[String],
+    resolved: &[String],
     reg: &mut BannerDismissRegistry,
 ) {
+    if !criticals.is_empty() {
+        let detail = criticals.join(" · ");
+        if !reg.is_dismissed_content("critical", &detail) {
+            draw_critical_issue_strip(ui, critical_title, &detail, reg, app_id);
+        }
+    }
     if !errors.is_empty() {
         let detail = errors.join(" · ");
         if !reg.is_dismissed_content("error", &detail) {
@@ -469,23 +478,57 @@ pub fn draw_stacked_issue_banners(
     }
     if !warnings.is_empty() {
         let detail = warnings.join(" · ");
-        if reg.is_dismissed_content("warning", &detail) {
-            return;
+        if !reg.is_dismissed_content("warning", &detail) {
+            let fill = warning_bg(ctx, crate::banner_carnets_warn());
+            draw_banner_frame(ui, fill, issue_strip_inner_margin(), true, |ui| {
+                draw_banner_title_detail_row(
+                    ui,
+                    BannerTitleMark::Warning,
+                    warning_title,
+                    &detail,
+                    false,
+                    |ui| {
+                        draw_banner_close_button(ui, reg, app_id, "warning", &detail, false);
+                    },
+                );
+            });
         }
-        let fill = warning_bg(ctx, crate::banner_carnets_warn());
-        draw_banner_frame(ui, fill, issue_strip_inner_margin(), true, |ui| {
+    }
+    for line in resolved {
+        let line = line.trim();
+        if line.is_empty() || reg.is_dismissed_content("resolved", line) {
+            continue;
+        }
+        draw_resolved_banner_strip(ui, "RESOLU", line, Some((reg, app_id, line)));
+    }
+}
+
+/// Critique : texte blanc sur fond noir, identique en thème clair et sombre. Pas de clignotement.
+fn draw_critical_issue_strip(
+    ui: &mut egui::Ui,
+    title: &str,
+    detail: &str,
+    reg: &mut BannerDismissRegistry,
+    app_id: &str,
+) {
+    draw_banner_frame(
+        ui,
+        egui::Color32::BLACK,
+        issue_strip_inner_margin(),
+        true,
+        |ui| {
             draw_banner_title_detail_row(
                 ui,
-                BannerTitleMark::Warning,
-                warning_title,
-                &detail,
+                BannerTitleMark::Error,
+                title,
+                detail,
                 false,
                 |ui| {
-                    draw_banner_close_button(ui, reg, app_id, "warning", &detail, false);
+                    draw_banner_close_button(ui, reg, app_id, "critical", detail, false);
                 },
             );
-        });
-    }
+        },
+    );
 }
 
 /// Bandeau secondaire (ex. carnets silencieux, API absente) sous le bandeau réseau.
