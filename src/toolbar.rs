@@ -31,7 +31,7 @@ pub fn show_app_toolbar<R>(
     crate_app_id: &str,
     add_contents: impl FnOnce(&mut egui::Ui) -> R,
 ) -> R {
-    show_app_toolbar_ex(ctx, crate_app_id, None, None, add_contents)
+    show_app_toolbar_ex(ctx, crate_app_id, None, None, None, add_contents)
 }
 
 /// Toolbar avec menu **Rafraîchir** uniquement.
@@ -41,7 +41,7 @@ pub fn show_app_toolbar_with_refresh<R>(
     refresh: Option<&crate::stack_refresh_menu::RefreshToolbarHook>,
     add_contents: impl FnOnce(&mut egui::Ui) -> R,
 ) -> R {
-    show_app_toolbar_ex(ctx, crate_app_id, None, refresh, add_contents)
+    show_app_toolbar_ex(ctx, crate_app_id, None, refresh, None, add_contents)
 }
 
 /// Comme [`show_app_toolbar`] avec export métier **CSV/Excel** (`ExportToolbarHook::spreadsheet`).
@@ -50,6 +50,7 @@ pub fn show_app_toolbar_ex<R>(
     crate_app_id: &str,
     export: Option<&crate::stack_export_menu::ExportToolbarHook>,
     refresh: Option<&crate::stack_refresh_menu::RefreshToolbarHook>,
+    max_height: Option<f32>,
     add_contents: impl FnOnce(&mut egui::Ui) -> R,
 ) -> R {
     crate::stack_export_menu::poll_stack_export_menu(ctx, crate_app_id);
@@ -58,14 +59,18 @@ pub fn show_app_toolbar_ex<R>(
     let toolbar_frame = crate::egui_theme::stack_top_panel_frame(ctx).inner_margin(
         egui::Margin::symmetric(4, TOOLBAR_PANEL_INNER_MARGIN),
     );
+    let panel_max_h = max_height.unwrap_or(TOOLBAR_PANEL_MAX_HEIGHT);
     egui::TopBottomPanel::top(panel_id)
         .resizable(false)
         .show_separator_line(false)
         .frame(toolbar_frame)
-        .max_height(TOOLBAR_PANEL_MAX_HEIGHT)
+        .max_height(panel_max_h)
         .show(ctx, |ui| {
             crate::egui_theme::paint_top_stack_panel_bg(ui);
+            let wrap_w = ui.max_rect().width().max(1.0);
+            ui.set_max_width(wrap_w);
             out = Some(ui.horizontal_wrapped(|ui| {
+                ui.set_max_width(wrap_w);
                 apply_toolbar_row_style(ui);
                 config_manager_toolbar_button(ui, crate_app_id);
                 let export_shown = crate::stack_export_menu::draw_export_menu(
@@ -89,11 +94,17 @@ pub fn show_app_toolbar_ex<R>(
 
 /// Libellé toolbar (ex. « Venue IPC ») — même hauteur que le bouton Config Manager.
 pub fn toolbar_row_caption(ui: &mut egui::Ui, text: impl Into<RichText>) {
-    let text = text.into();
+    let text = text.into().font(toolbar_font());
+    let galley = ui.fonts(|f| {
+        f.layout_no_wrap(text.text().to_owned(), toolbar_font(), egui::Color32::PLACEHOLDER)
+    });
+    let w = galley.size().x.ceil().max(8.0);
     ui.allocate_ui_with_layout(
-        egui::vec2(0.0, TOOLBAR_CONTROL_HEIGHT),
+        egui::vec2(w, TOOLBAR_CONTROL_HEIGHT),
         egui::Layout::left_to_right(egui::Align::Center),
         |ui| {
+            ui.set_min_width(w);
+            ui.set_width(w);
             ui.label(text);
         },
     );
