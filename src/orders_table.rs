@@ -9,7 +9,6 @@ use crate::text_sizes;
 pub const ORDER_TABLE_COLUMNS: &[&str] = &[
     "updated",
     "source",
-    "flag",
     "symbol",
     "order_id",
     "side",
@@ -50,7 +49,6 @@ impl Default for OrderTableSort {
 pub struct OrderGridCells {
     pub updated: String,
     pub source: String,
-    pub flag: String,
     pub symbol: String,
     pub order_id: String,
     pub side: String,
@@ -75,7 +73,6 @@ impl OrderGridCells {
         Self {
             updated: String::new(),
             source: String::new(),
-            flag: String::new(),
             symbol: String::new(),
             order_id: String::new(),
             side: String::new(),
@@ -100,7 +97,6 @@ impl OrderGridCells {
         match key {
             "updated" => &self.updated,
             "source" => &self.source,
-            "flag" => &self.flag,
             "symbol" => &self.symbol,
             "order_id" => &self.order_id,
             "side" => &self.side,
@@ -288,12 +284,11 @@ fn column_width(key: &str) -> f32 {
     match key {
         "updated" => 132.0,
         "source" => 80.0,
-        "flag" => 56.0,
         "symbol" => 88.0,
         "order_id" => 108.0,
         "side" => 44.0,
         "type" => 64.0,
-        "status" => 72.0,
+        "status" => 108.0,
         "limit_px" | "stop_px" | "cur_px" | "avg_px" => 88.0,
         "exec_qty" | "orig_qty" | "rem_qty" | "quote_amt" | "fee" => 92.0,
         "tif" => 48.0,
@@ -306,7 +301,6 @@ fn column_label(key: &str) -> String {
     match key {
         "updated" => "UPDATED".to_string(),
         "source" => "SOURCE".to_string(),
-        "flag" => "FLAG".to_string(),
         "symbol" => "SYMBOL".to_string(),
         "order_id" => "ORDER_ID".to_string(),
         "side" => "SIDE".to_string(),

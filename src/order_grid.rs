@@ -85,9 +85,6 @@ pub fn open_order_grid_row_for_columns(
     if column_needed(visible, sort_column, "source") {
         cells.source = order.venue.display_label().to_string();
     }
-    if column_needed(visible, sort_column, "flag") {
-        cells.flag = order.flag();
-    }
     if column_needed(visible, sort_column, "symbol") {
         cells.symbol = order.symbol.clone();
     }
@@ -201,9 +198,6 @@ pub fn executed_order_grid_row_for_columns(
     }
     if column_needed(visible, sort_column, "source") {
         cells.source = order.venue.display_label().to_string();
-    }
-    if column_needed(visible, sort_column, "flag") {
-        cells.flag = order.flag();
     }
     if column_needed(visible, sort_column, "symbol") {
         cells.symbol = order.symbol.clone();
