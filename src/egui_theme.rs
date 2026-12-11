@@ -50,6 +50,11 @@ pub fn color(rgb: Rgb) -> egui::Color32 {
     egui::Color32::from_rgb(rgb.r, rgb.g, rgb.b)
 }
 
+/// Buy, sell, warning et courbes — un peu moins saturé quand HDR est forcé (`hdr_chroma`).
+pub fn accent_color(rgb: Rgb) -> egui::Color32 {
+    color(crate::palette_config::soften_for_hdr(rgb))
+}
+
 pub fn color_alpha(rgb: Rgb, alpha: u8) -> egui::Color32 {
     let c = color(rgb);
     egui::Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), alpha)

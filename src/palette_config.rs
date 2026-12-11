@@ -61,6 +61,8 @@ pub struct LoadedPalette {
     pub fonts: crate::TradingTextSizes,
     pub font_faces: FontFaceNames,
     pub window_hdr: WindowHdr,
+    pub hdr_chroma: f32,
+    pub pnl_flat_abs: f64,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -212,6 +214,10 @@ struct ReferentialDoc {
     font_faces: JsonFontFaces,
     #[serde(default = "default_hdr_off")]
     hdr: String,
+    #[serde(default = "default_hdr_chroma")]
+    hdr_chroma: f32,
+    #[serde(default = "default_pnl_flat_abs")]
+    pnl_flat_abs: f64,
 }
 
 #[derive(Clone, Debug)]
@@ -247,6 +253,14 @@ impl JsonFontFaces {
 
 fn default_hdr_off() -> String {
     "off".to_string()
+}
+
+fn default_hdr_chroma() -> f32 {
+    0.82
+}
+
+fn default_pnl_flat_abs() -> f64 {
+    1.0
 }
 
 fn parse_window_hdr(raw: &str) -> WindowHdr {
@@ -529,10 +543,15 @@ pub fn semantic_epoch() -> u8 {
 }
 
 pub fn trading_palette(mode: ThemeMode) -> TradingPalette {
-    match mode {
+    let mut palette = match mode {
         ThemeMode::Dark => active().dark,
         ThemeMode::Light => active().light,
-    }
+    };
+    palette.buy = soften_for_hdr(palette.buy);
+    palette.sell = soften_for_hdr(palette.sell);
+    palette.mid = soften_for_hdr(palette.mid);
+    palette.warning = soften_for_hdr(palette.warning);
+    palette
 }
 
 pub fn table_state_strength() -> TableStateStrength {
@@ -559,6 +578,30 @@ pub enum WindowHdr {
 
 pub fn window_hdr() -> WindowHdr {
     active().window_hdr
+}
+
+/// 1 = couleurs du référentiel. Plus bas seulement si HDR est « Forcé ».
+pub fn hdr_chroma() -> f32 {
+    if window_hdr() == WindowHdr::Off {
+        return 1.0;
+    }
+    active().hdr_chroma
+}
+
+pub fn soften_for_hdr(rgb: Rgb) -> Rgb {
+    let t = hdr_chroma();
+    if t >= 0.999 {
+        return rgb;
+    }
+    let mix = |channel: u8| -> u8 {
+        let v = f32::from(channel);
+        (v * t + 136.0 * (1.0 - t)).round().clamp(0.0, 255.0) as u8
+    };
+    Rgb::new(mix(rgb.r), mix(rgb.g), mix(rgb.b))
+}
+
+pub fn pnl_flat_abs() -> f64 {
+    active().pnl_flat_abs
 }
 
 pub fn palette_generation() -> u32 {
@@ -715,6 +758,8 @@ impl ReferentialDoc {
             fonts: self.fonts.into_sizes(),
             font_faces: self.font_faces.into_names(),
             window_hdr: parse_window_hdr(&self.hdr),
+            hdr_chroma: self.hdr_chroma.clamp(0.5, 1.0),
+            pnl_flat_abs: self.pnl_flat_abs.max(0.0),
         }
     }
 }

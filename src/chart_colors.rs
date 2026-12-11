@@ -2,7 +2,7 @@
 
 use egui::Color32;
 
-use crate::egui_theme::color;
+use crate::egui_theme::accent_color;
 use crate::palette_config::{self, ExposureRgbPair};
 use crate::{Rgb, ThemeMode};
 
@@ -33,10 +33,10 @@ pub fn exposure_chart_rgb(mode: ThemeMode) -> ExposureChartRgb {
 pub fn exposure_chart_colors(mode: ThemeMode) -> ExposureScopePlotColors {
     let rgb = exposure_chart_rgb(mode);
     ExposureScopePlotColors {
-        capital_line: color(rgb.capital_line),
-        capital_area: color(rgb.capital_area),
-        crypto_line: color(rgb.crypto_line),
-        crypto_area: color(rgb.crypto_area),
+        capital_line: accent_color(rgb.capital_line),
+        capital_area: accent_color(rgb.capital_area),
+        crypto_line: accent_color(rgb.crypto_line),
+        crypto_area: accent_color(rgb.crypto_area),
     }
 }
 
@@ -45,7 +45,7 @@ fn exposure_capital_plateau(mode: ThemeMode) -> (Color32, Color32) {
         ThemeMode::Dark => palette_config::active().chart.exposure_capital_plateau.dark,
         ThemeMode::Light => palette_config::active().chart.exposure_capital_plateau.light,
     };
-    (color(pair.capital_line), color(pair.capital_area))
+    (accent_color(pair.capital_line), accent_color(pair.capital_area))
 }
 
 /// `scope_key` = clé venue en minuscules ; `"total"` ou vide → palette par défaut.
@@ -64,7 +64,7 @@ pub fn exposure_scope_plot_colors(scope_key: &str, mode: ThemeMode) -> ExposureS
     let venues = &palette_config::active().chart.exposure_venue_scope;
     let (crypto_line, crypto_area) = venues
         .crypto_for_venue(&key, mode)
-        .map(|p| (color(p.crypto_line), color(p.crypto_area)))
+        .map(|p| (accent_color(p.crypto_line), accent_color(p.crypto_area)))
         .unwrap_or_else(|| {
             panic!(
                 "exposure_venue_scope.{key} absent dans ui_palette.json — venues Risk : binance, coinbase, okx, kraken"

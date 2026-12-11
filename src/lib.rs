@@ -338,6 +338,7 @@ pub use table_state::{
 };
 pub use egui_theme::{ui_color_cache_key, UiColorCacheKey};
 pub use ui_palette::{ui_palette_ctx, ui_palette_mode, ui_palette_ui, UiPalette};
+pub use palette_config::pnl_flat_abs;
 
 /// Tailles lues dans `ui_palette.json` → `fonts` (Config Manager → Police).
 pub fn text_sizes() -> TradingTextSizes {

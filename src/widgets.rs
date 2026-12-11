@@ -199,46 +199,31 @@ pub fn side_toggle_button(
     let (rect, mut response) = ui.allocate_exact_size(desired, Sense::click());
 
     let hovered = response.hovered();
-    let selected_fill_strength = if mode == ThemeMode::Dark { 1.0 } else { 0.92 };
-    let blocked_selected_fill = if mode == ThemeMode::Dark { 0.52 } else { 0.38 };
-
-    let (fill, text_color, stroke) = if selected {
-        if order_allowed {
-            (
-                accent.gamma_multiply(selected_fill_strength),
-                Color32::WHITE,
-                Stroke::new(2.0_f32, color(p.selection_stroke)),
-            )
-        } else {
-            (
-                accent.gamma_multiply(blocked_selected_fill),
-                Color32::WHITE,
-                Stroke::new(1.5_f32, accent),
-            )
-        }
+    let inactive = color(p.widget_inactive);
+    let border = color(p.border);
+    let (fill, text_color, stroke) = if selected && order_allowed {
+        (accent, Color32::WHITE, Stroke::new(1.0, accent))
+    } else if selected {
+        (
+            accent.lerp_to_gamma(inactive, 0.4),
+            Color32::WHITE,
+            Stroke::new(1.0, border),
+        )
     } else if !order_allowed {
         (
-            color(p.widget_inactive),
+            inactive,
             ui.visuals().weak_text_color(),
-            Stroke::new(1.0_f32, accent.gamma_multiply(0.35)),
+            Stroke::new(1.0, border),
         )
     } else if hovered {
-        (
-            accent.gamma_multiply(0.22),
-            accent,
-            Stroke::new(1.5_f32, accent),
-        )
+        (color(p.widget_hovered), accent, Stroke::new(1.0, border))
     } else {
-        (
-            color(p.widget_inactive),
-            accent,
-            Stroke::new(1.0_f32, accent.gamma_multiply(0.55)),
-        )
+        (inactive, accent, Stroke::new(1.0, border))
     };
 
     ui.painter().rect(
         rect,
-        egui::CornerRadius::same(4),
+        egui::CornerRadius::same(6),
         fill,
         stroke,
         egui::StrokeKind::Inside,
