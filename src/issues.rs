@@ -233,6 +233,16 @@ impl StackIssueBoard {
         );
     }
 
+    pub fn push_critical(&mut self, text: impl Into<String>) {
+        deliver_banner_line(
+            &mut self.criticals,
+            &mut self.errors,
+            &mut self.warnings,
+            text.into(),
+            IssueSeverity::Critical,
+        );
+    }
+
     pub fn push_warning(&mut self, text: impl Into<String>) {
         deliver_banner_line(
             &mut self.criticals,
@@ -405,8 +415,6 @@ fn is_connectivity_hub_fragment(text: &str) -> bool {
         || u.contains("CONNECTIVITY HUB")
         || u.contains("BUDGET RÉSEAU")
         || u.contains("BUDGET RESEAU")
-        || u.contains("MARGE RÉSEAU")
-        || u.contains("MARGE RESEAU")
         || u.contains("NO CREDENTIALS")
         || u.contains("CREDENTIALS FOR PROBE")
 }
@@ -421,10 +429,6 @@ fn is_venue_budget_fragment(text: &str) -> bool {
         || u.contains("BUDGET RESEAU COINBASE")
         || u.contains("BUDGET RESEAU OKX")
         || u.contains("BUDGET RESEAU KRAKEN")
-        || u.contains("MARGE RÉSEAU BINANCE")
-        || u.contains("MARGE RÉSEAU COINBASE")
-        || u.contains("MARGE RÉSEAU OKX")
-        || u.contains("MARGE RÉSEAU KRAKEN")
 }
 
 fn merge_connectivity_hub_fragments(errors: &mut Vec<String>, warnings: &mut Vec<String>) {
@@ -504,6 +508,20 @@ pub(crate) fn catalog_event_for_banner(text: &str) -> Option<&'static str> {
         ("FLUX RISK PÉRIMÉ", "RISK_SNAPSHOT_UNAVAILABLE"),
         ("FLUX RISK PERIME", "RISK_SNAPSHOT_UNAVAILABLE"),
         ("RISK OFF", "RISK_SNAPSHOT_UNAVAILABLE"),
+        ("GATEWAY_UNAVAILABLE", "GATEWAY_UNAVAILABLE"),
+        ("ORDERBOOK_HARD_STALE", "ORDERBOOK_HARD_STALE"),
+        ("ORDERBOOK_WS_ERROR", "ORDERBOOK_WS_ERROR"),
+        ("ORDERBOOK_FEED_CRITICAL", "ORDERBOOK_FEED_CRITICAL"),
+        ("ROUTER_FORWARD_FAILED", "ROUTER_FORWARD_FAILED"),
+        ("ROUTER_DROP_NO_ROUTE", "ROUTER_DROP_NO_ROUTE"),
+        ("ORDER_PUBLISH_FAILED", "ORDER_PUBLISH_FAILED"),
+        ("INTENT_PUBLISH_FAILED", "INTENT_PUBLISH_FAILED"),
+        ("AGGREGATOR_PUBLISH_FAILED", "AGGREGATOR_PUBLISH_FAILED"),
+        ("ENGINE_THREAD_DEAD", "ENGINE_THREAD_DEAD"),
+        ("PRIVATE_ORDER_EVENT_PUBLISH_FAIL", "PRIVATE_ORDER_EVENT_PUBLISH_FAIL"),
+        ("ORCHESTRATION_REFRESH_APPLY_FAIL", "ORCHESTRATION_REFRESH_APPLY_FAIL"),
+        ("CONFIG_PERSIST_APPLY_FAIL", "CONFIG_PERSIST_APPLY_FAIL"),
+        ("RISK_DB_PERSIST_FAIL", "RISK_DB_PERSIST_FAIL"),
     ];
     RULES
         .iter()
@@ -550,24 +568,7 @@ pub fn classify_issue_severity(text: &str) -> IssueSeverity {
     }
     let u = text.to_uppercase();
     const WARN_ONLY: &[&str] = &[
-        "ORDERBOOK_RECEPTION_LATE",
-        "MARKET_DATA_FLAT_BUT_WS_ALIVE",
-        "WS SANS DONNÉES",
-        "WS SANS DONNEES",
-        "ATTENTE CARNET",
-        "ORDER_BLOCKED",
-        "MARGE RÉSEAU",
-        "MARGE RESEAU",
         "WS_TRADING_OFF",
-        "_SNAPSHOT_EMPTY",
-        "REFERENCE_SNAPSHOT_EMPTY",
-        "OKX_SNAPSHOT_EMPTY",
-        "KRAKEN_SNAPSHOT_EMPTY",
-        "COINBASE_SNAPSHOT_EMPTY",
-        "SYMBOL_RULES_EMPTY",
-        "STATICS CURRENCY — SONDE",
-        "PAIRE(S) TICKER ABSENTE",
-        "PAS DE BLOCAGE STACK",
     ];
     if WARN_ONLY.iter().any(|k| u.contains(k)) {
         return IssueSeverity::Warning;

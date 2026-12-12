@@ -162,13 +162,29 @@ pub fn apply_sort_click_for_columns(
 
 pub fn sort_rows(rows: &mut [OrderGridRow], sort: &OrderTableSort) {
     rows.sort_by(|a, b| {
-        let ord = compare_rows(a, b, &sort.column);
-        if sort.reverse {
-            ord.reverse()
-        } else {
-            ord
-        }
+        // Les ouverts restent en tête, même si UPDATED est plus ancien que l'historique.
+        row_is_open(b)
+            .cmp(&row_is_open(a))
+            .then_with(|| {
+                let ord = compare_rows(a, b, &sort.column);
+                if sort.reverse {
+                    ord.reverse()
+                } else {
+                    ord
+                }
+            })
     });
+}
+
+fn row_is_open(row: &OrderGridRow) -> bool {
+    !is_closed_status(row.cells.status.trim())
+}
+
+fn is_closed_status(status: &str) -> bool {
+    matches!(
+        status.to_ascii_uppercase().as_str(),
+        "FILLED" | "CANCELED" | "CANCELLED" | "REJECTED" | "FAILED" | "EXPIRED"
+    )
 }
 
 fn compare_rows(a: &OrderGridRow, b: &OrderGridRow, col: &str) -> std::cmp::Ordering {
@@ -331,4 +347,53 @@ fn table_font() -> FontId {
 
 fn table_header_font() -> FontId {
     FontId::proportional(text_sizes().table_header)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn row(status: &str, updated_ms: i64) -> OrderGridRow {
+        let mut cells = OrderGridCells::empty();
+        cells.status = status.to_string();
+        OrderGridRow {
+            venue: VenueId::OkxSpot,
+            order_id: updated_ms.to_string(),
+            updated_ms,
+            limit_px: 0.0,
+            avg_px: 0.0,
+            exec_qty: 0.0,
+            quote_amt: 0.0,
+            fee: 0.0,
+            orig_qty: 0.0,
+            rem_qty: 0.0,
+            stop_px: 0.0,
+            cur_px: 0.0,
+            cells,
+            color: Color32::WHITE,
+        }
+    }
+
+    #[test]
+    fn open_orders_stay_above_newer_history() {
+        let mut rows = vec![
+            row("CANCELED", 300),
+            row("OPEN", 100),
+            row("FILLED", 200),
+            row("PARTIALLY_FILLED", 50),
+            row("NEW", 40),
+        ];
+        sort_rows(
+            &mut rows,
+            &OrderTableSort {
+                column: "updated".into(),
+                reverse: true,
+            },
+        );
+        let statuses: Vec<&str> = rows.iter().map(|r| r.cells.status.as_str()).collect();
+        assert_eq!(
+            statuses,
+            ["OPEN", "PARTIALLY_FILLED", "NEW", "CANCELED", "FILLED"]
+        );
+    }
 }
