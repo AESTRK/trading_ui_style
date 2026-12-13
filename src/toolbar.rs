@@ -167,6 +167,77 @@ pub fn toolbar_text_button(ui: &mut egui::Ui, label: &str) -> egui::Response {
     ))
 }
 
+/// Actions de la ligne filtre (toujours rendue : le tableau ne saute pas).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct FilterBarActions {
+    pub select_all: bool,
+    pub clear_selection: bool,
+}
+
+/// Compteur + Tout sélectionner + Désélectionner, même hauteur que la toolbar.
+pub fn draw_selection_cluster(ui: &mut egui::Ui, selected: usize, noun: &str) -> FilterBarActions {
+    let mut actions = FilterBarActions::default();
+    ui.label(
+        RichText::new(format!("{selected} {noun}(s) sélectionnée(s)"))
+            .font(toolbar_font())
+            .color(ui.visuals().weak_text_color()),
+    );
+    if toolbar_text_button(ui, "Tout sélectionner").clicked() {
+        actions.select_all = true;
+    }
+    if ui
+        .add_enabled(
+            selected > 0,
+            config_window::toolbar_styled_button(
+                RichText::new("Désélectionner").font(toolbar_font()),
+            ),
+        )
+        .clicked()
+    {
+        actions.clear_selection = true;
+    }
+    actions
+}
+
+/// Filtre + compteur + sélection sur une seule ligne, boutons alignés sur la toolbar.
+pub fn draw_filter_selection_row(
+    ui: &mut egui::Ui,
+    filter: &mut String,
+    hint: &str,
+    shown: usize,
+    total: usize,
+    selected: Option<usize>,
+    noun: &str,
+) -> FilterBarActions {
+    let mut actions = FilterBarActions::default();
+    ui.horizontal(|ui| {
+        apply_toolbar_row_style(ui);
+        ui.label(RichText::new("Filtrer").strong().font(toolbar_font()));
+        ui.add(
+            egui::TextEdit::singleline(filter)
+                .desired_width(240.0)
+                .hint_text(hint)
+                .font(toolbar_font())
+                .min_size(egui::vec2(160.0, crate::config_window::TOOLBAR_CONTROL_HEIGHT)),
+        );
+        if toolbar_text_button(ui, "Effacer").clicked() {
+            filter.clear();
+        }
+        toolbar_separator(ui);
+        ui.label(
+            RichText::new(format!("{shown} / {total}"))
+                .font(toolbar_font())
+                .color(ui.visuals().weak_text_color()),
+        );
+        if let Some(selected) = selected {
+            toolbar_separator(ui);
+            actions = draw_selection_cluster(ui, selected, noun);
+        }
+    });
+    ui.add_space(4.0);
+    actions
+}
+
 /// `selectable_label` centré sur la hauteur toolbar.
 pub fn toolbar_selectable_label(
     ui: &mut egui::Ui,

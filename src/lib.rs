@@ -36,8 +36,9 @@ pub use stack_refresh_menu::{
 pub use toolbar::{
     apply_toolbar_row_style, show_app_toolbar, show_app_toolbar_ex, show_app_toolbar_with_refresh,
     toolbar_before_app_content, toolbar_font, toolbar_menu_button, toolbar_menu_button_label,
-    toolbar_readonly_chip, toolbar_row_caption, toolbar_row_status, toolbar_selectable_label,
-    toolbar_separator, toolbar_text_button,
+    draw_filter_selection_row, draw_selection_cluster, toolbar_readonly_chip, toolbar_row_caption,
+    toolbar_row_status, toolbar_selectable_label, toolbar_separator, toolbar_text_button,
+    FilterBarActions,
 };
 
 pub use workspace_tabs::{

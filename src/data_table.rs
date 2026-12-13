@@ -12,6 +12,18 @@ pub struct TableHeaderEvent {
 
 pub const DEFAULT_ROW_HEIGHT: f32 = 17.0;
 pub const HEADER_BODY_GAP: f32 = 6.0;
+
+/// Fond de ligne sélectionnée : bleu lisible.
+/// `selection_bg` sombre est quasi invisible sur le fond noir ; `overlay_highlight` est ambre.
+pub fn row_selection_fill(ui: &Ui) -> Color32 {
+    let mode = crate::egui_theme::theme_mode_ctx(ui.ctx());
+    let pal = crate::palette(mode);
+    if mode == crate::ThemeMode::Dark {
+        crate::egui_theme::color_alpha(pal.mid, 96)
+    } else {
+        crate::egui_theme::color(pal.selection_bg)
+    }
+}
 const CELL_PADDING_X: f32 = 4.0;
 const SORT_INDICATOR_WIDTH: f32 = 10.0;
 
@@ -300,7 +312,7 @@ pub fn draw_selectable_row(
     let (rect, _) = ui.allocate_exact_size(Vec2::new(row_w, row_height), Sense::hover());
     if selected {
         ui.painter()
-            .rect_filled(rect, 1.0, ui.visuals().selection.bg_fill);
+            .rect_filled(rect, 0.0, row_selection_fill(ui));
     } else if let Some(fill) = row_highlight {
         ui.painter().rect_filled(rect, 2.0, fill);
     } else if striped && row_index % 2 == 1 {
