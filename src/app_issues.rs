@@ -265,6 +265,74 @@ impl IssueBannerController {
     }
 }
 
+/// Même alerte tant que seule une durée change (543s, 12.5s, 3 min, 1h 2m, 40 ms).
+fn banner_line_key(text: &str) -> String {
+    if let Some(event) = catalog_event_for_banner(text) {
+        return event.to_string();
+    }
+    let mut out = String::with_capacity(text.len());
+    let chars: Vec<char> = text.chars().collect();
+    let mut i = 0;
+    while i < chars.len() {
+        if chars[i].is_ascii_digit() {
+            let start = i;
+            let end = end_of_number(&chars, i);
+            let rest: String = chars[end..].iter().collect();
+            if is_duration_suffix(&rest) {
+                out.push('#');
+                i = end;
+            } else {
+                for c in &chars[start..end] {
+                    out.push(*c);
+                }
+                i = end;
+            }
+            continue;
+        }
+        out.push(chars[i]);
+        i += 1;
+    }
+    out
+}
+
+fn end_of_number(chars: &[char], start: usize) -> usize {
+    let mut i = start;
+    while i < chars.len() && chars[i].is_ascii_digit() {
+        i += 1;
+    }
+    if i < chars.len() && (chars[i] == '.' || chars[i] == ',') {
+        let mut j = i + 1;
+        if j < chars.len() && chars[j].is_ascii_digit() {
+            while j < chars.len() && chars[j].is_ascii_digit() {
+                j += 1;
+            }
+            return j;
+        }
+    }
+    i
+}
+
+fn is_duration_suffix(rest: &str) -> bool {
+    let rest = rest.trim_start();
+    if rest.is_empty() {
+        return false;
+    }
+    let lower = rest.to_ascii_lowercase();
+    if lower.starts_with("ms")
+        || lower.starts_with("sec")
+        || lower.starts_with("min")
+        || lower.starts_with("heure")
+    {
+        return true;
+    }
+    let bytes = rest.as_bytes();
+    let unit = bytes[0].to_ascii_lowercase();
+    if matches!(unit, b's' | b'm' | b'h' | b'j') {
+        return bytes.get(1).is_none_or(|c| !c.is_ascii_alphabetic());
+    }
+    false
+}
+
 fn board_line_keys(board: &StackIssueBoard) -> HashMap<String, String> {
     let mut out = HashMap::new();
     for line in board
@@ -277,10 +345,7 @@ fn board_line_keys(board: &StackIssueBoard) -> HashMap<String, String> {
         if text.is_empty() {
             continue;
         }
-        let key = catalog_event_for_banner(text)
-            .unwrap_or(text)
-            .to_string();
-        out.insert(key, text.to_string());
+        out.insert(banner_line_key(text), text.to_string());
     }
     out
 }
@@ -482,6 +547,55 @@ mod tests {
         ctrl.on_board(&board);
         assert!(ctrl.showing_resolved());
         assert_eq!(ctrl.resolved_texts(), vec!["Binance indisponible".to_string()]);
+    }
+
+    #[test]
+    fn ticking_age_keeps_the_same_alert_open() {
+        let mut ctrl = IssueBannerController::default();
+        let mut board = StackIssueBoard::new();
+        board.push_warning("open_orders.notional.v1 stale (534s > 30s)");
+        ctrl.on_board(&board);
+        for since in ctrl.active_since.values_mut() {
+            *since = Instant::now() - MIN_ERROR_VISIBLE_BEFORE_RESOLVED - Duration::from_millis(1);
+        }
+        board = StackIssueBoard::new();
+        board.push_warning("open_orders.notional.v1 stale (543s > 30s)");
+        ctrl.on_board(&board);
+        assert!(!ctrl.showing_resolved());
+        assert_eq!(ctrl.active_since.len(), 1);
+
+        board = StackIssueBoard::new();
+        ctrl.on_board(&board);
+        assert!(ctrl.showing_resolved());
+        assert_eq!(ctrl.resolved_texts().len(), 1);
+    }
+
+    #[test]
+    fn decimal_and_compound_ages_share_one_alert() {
+        assert_eq!(
+            banner_line_key("market_zmq_stale idle=12.5s"),
+            banner_line_key("market_zmq_stale idle=9.8s")
+        );
+        assert_eq!(
+            banner_line_key("cooldown actif 1.2s < 3.0s"),
+            banner_line_key("cooldown actif 8.4s < 3.0s")
+        );
+        assert_eq!(
+            banner_line_key("il y a 12 s"),
+            banner_line_key("il y a 40 s")
+        );
+        assert_eq!(
+            banner_line_key("dernière trame il y a 800 ms"),
+            banner_line_key("dernière trame il y a 12000 ms")
+        );
+        assert_eq!(
+            banner_line_key("attente 1h 2m 3s"),
+            banner_line_key("attente 4h 10m 59s")
+        );
+        assert_ne!(
+            banner_line_key("5 symboles live"),
+            banner_line_key("6 symboles live")
+        );
     }
 
     #[test]

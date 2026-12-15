@@ -468,6 +468,7 @@ fn merge_connectivity_hub_fragments(errors: &mut Vec<String>, warnings: &mut Vec
 pub(crate) fn catalog_event_for_banner(text: &str) -> Option<&'static str> {
     let u = text.to_uppercase();
     const RULES: &[(&str, &str)] = &[
+        ("RISK.PAIR_SUM_VS_TOTAL", "risk.pair_sum_vs_total"),
         ("CONNECTIVITY_HUB_UNAVAILABLE", "CONNECTIVITY_HUB_UNAVAILABLE"),
         ("CONNECTIVITY HUB OFF", "CONNECTIVITY_HUB_UNAVAILABLE"),
         ("CONNECTIVITY HUB EXPIR", "CONNECTIVITY_HUB_UNAVAILABLE"),
