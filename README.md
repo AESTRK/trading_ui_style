@@ -56,8 +56,12 @@ Bibliothèque de style commune consommée par les applications Rust (`orderbook`
 | `banner::draw_feed_banner` | Bandeau réseau 2 lignes (titre, métriques, stats WS, bouton) |
 | `banner::draw_secondary_banner` | Bandeau secondaire (carnets, API absente, connectivité) |
 | `banner::WsDowntimeStats` | Dernière coupure / cumul / déconnexions |
-| `app_issues` / `issues` | Bandeaux classifiés (connectivité, persist, …) avec `paint_top_stack_panel_bg` |
+| `app_issues` / `issues` | Bandeaux classifiés (`IssueBannerController`) — clé stable sur tick durée (`banner_line_key`) : seul l'âge change sans fermer la ligne |
 | `issue_strip_blink_enabled`, `feed_banner_blink_alert` | Clignotement bandeaux (~2 Hz) ; `AL_UI_ISSUE_STRIP_BLINK=0` pour couper — `GUI_ISSUE_STRIP_POLICY.md` |
+| `draw_filter_selection_row`, `FilterBarActions` | Barre filtres / sélection partagée (apps stack) |
+| `text_sizes()`, `install_font_faces` | Typographie depuis `ui_palette.json` (préférer à `TEXT_SIZES` historique) |
+| `pnl_flat_abs()` | Seuil PnL neutre (défaut 0.01) — couleur texte et stats rapport |
+| `window_hdr` / palette `hdr` | Fenêtres egui : **Off** (sRGB forcé), **On** (HDR / extended sRGB), **System** ; `hdr_chroma` adoucit buy/sell sur écrans HDR |
 | `table_state` | Fonds ON/OFF tableaux (`enabled_row_fill`, `on_off_cell`, `TABLE_STATE_*`) |
 | `egui_theme::paint_top_stack_panel_bg` | Fond unifié derrière toolbar + bandeaux en haut de fenêtre |
 | `egui_theme::top_stack_fill` | Couleur de fond du stack top (clair / sombre) |
