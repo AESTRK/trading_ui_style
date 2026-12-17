@@ -112,6 +112,235 @@ pub fn resizable_viewport_builder(
     builder
 }
 
+/// Même builder, avec une position d'ouverture imposée.
+///
+/// `place_at` ne doit être `Some` que les frames où la fenêtre doit être
+/// replacée. Les frames suivantes omettent la position pour laisser le déplacement utilisateur.
+pub fn resizable_viewport_builder_placed(
+    ctx: &egui::Context,
+    viewport_id: egui::ViewportId,
+    title: impl Into<String>,
+    default_size: egui::Vec2,
+    place_at: Option<egui::Pos2>,
+) -> egui::ViewportBuilder {
+    let mut builder = resizable_viewport_builder(ctx, viewport_id, title, default_size);
+    if let Some(pos) = place_at {
+        builder = builder.with_position(pos);
+    }
+    builder
+}
+
+/// Clic qui doit retrouver une fenêtre déjà ouverte.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DetachedReveal {
+    /// Premier plan. Replacement seulement si la barre de titre n'est plus sur la fenêtre parente.
+    IfLost,
+    /// Replace toujours sur la fenêtre parente.
+    Force,
+}
+
+const DETACHED_FORCE_FRAMES: u8 = 2;
+const DETACHED_TRACK_FRAMES: u8 = 6;
+const REVEAL_IF_LOST: u8 = 1;
+const REVEAL_FORCE: u8 = 2;
+const TITLE_BAR_POINTS: f32 = 36.0;
+const PARENT_NEIGHBORHOOD: f32 = 80.0;
+const VISIBLE_OVERLAP_W: f32 = 160.0;
+const VISIBLE_OVERLAP_H: f32 = 80.0;
+
+#[derive(Clone, Copy)]
+struct DetachedRevealState {
+    force_frames: u8,
+    track_frames: u8,
+}
+
+fn detached_shown_key(viewport_id: egui::ViewportId) -> egui::Id {
+    egui::Id::new((viewport_id, "detached_shown"))
+}
+
+fn detached_state_key(viewport_id: egui::ViewportId) -> egui::Id {
+    egui::Id::new((viewport_id, "detached_reveal_state"))
+}
+
+fn reveal_request_key(viewport_id: egui::ViewportId) -> egui::Id {
+    egui::Id::new((viewport_id, "detached_reveal_request"))
+}
+
+/// Demande de ramener une fenêtre détachée. Consommée par [`begin_detached_viewport`].
+pub fn request_detached_viewport_reveal(
+    ctx: &egui::Context,
+    viewport_id: egui::ViewportId,
+    mode: DetachedReveal,
+) {
+    let value = match mode {
+        DetachedReveal::IfLost => REVEAL_IF_LOST,
+        DetachedReveal::Force => REVEAL_FORCE,
+    };
+    let key = reveal_request_key(viewport_id);
+    ctx.data_mut(|d| {
+        let prev = d.get_temp::<u8>(key).unwrap_or(0);
+        d.insert_temp(key, prev.max(value));
+    });
+}
+
+/// Oublie l'état d'ouverture (fenêtre fermée). La prochaine ouverture est recentrée sur le parent.
+pub fn end_detached_viewport(ctx: &egui::Context, viewport_id: egui::ViewportId) {
+    clear_viewport_size_hint(ctx, viewport_id);
+    ctx.data_mut(|d| {
+        d.remove::<bool>(detached_shown_key(viewport_id));
+        d.remove::<DetachedRevealState>(detached_state_key(viewport_id));
+        d.remove::<u8>(reveal_request_key(viewport_id));
+    });
+}
+
+/// À appeler chaque frame où la fenêtre détachée est affichée.
+///
+/// Retourne la position à passer au builder quand il faut la poser sur le parent.
+/// macOS cascade les fenêtres du même titre : sans position explicite, la deuxième
+/// ouverture sort de l'écran et la fenêtre parente reste bloquée.
+pub fn begin_detached_viewport(
+    ctx: &egui::Context,
+    viewport_id: egui::ViewportId,
+    default_size: egui::Vec2,
+) -> Option<egui::Pos2> {
+    let shown_key = detached_shown_key(viewport_id);
+    let request_key = reveal_request_key(viewport_id);
+    let (was_shown, request) = ctx.data_mut(|d| {
+        let was_shown = d.get_temp::<bool>(shown_key).unwrap_or(false);
+        d.insert_temp(shown_key, true);
+        let request = d.get_temp::<u8>(request_key);
+        if request.is_some() {
+            d.remove::<u8>(request_key);
+        }
+        (was_shown, request)
+    });
+    let just_opened = !was_shown;
+
+    let mut state = ctx
+        .data(|d| d.get_temp::<DetachedRevealState>(detached_state_key(viewport_id)))
+        .unwrap_or(DetachedRevealState {
+            force_frames: 0,
+            track_frames: 0,
+        });
+    if just_opened || request == Some(REVEAL_FORCE) {
+        state.force_frames = state.force_frames.max(DETACHED_FORCE_FRAMES);
+        state.track_frames = state.track_frames.max(DETACHED_TRACK_FRAMES);
+    }
+    let misses = child_title_misses_parent(ctx, viewport_id);
+    if request == Some(REVEAL_IF_LOST) && (misses || just_opened) {
+        state.force_frames = state.force_frames.max(DETACHED_FORCE_FRAMES);
+        state.track_frames = state.track_frames.max(DETACHED_TRACK_FRAMES);
+    }
+
+    let place = state.force_frames > 0 || (state.track_frames > 0 && misses);
+    if state.force_frames > 0 {
+        state.force_frames -= 1;
+    } else if state.track_frames > 0 {
+        if misses {
+            state.track_frames -= 1;
+        } else {
+            state.track_frames = 0;
+        }
+    }
+    let state_key = detached_state_key(viewport_id);
+    ctx.data_mut(|d| {
+        if state.force_frames == 0 && state.track_frames == 0 {
+            d.remove::<DetachedRevealState>(state_key);
+        } else {
+            d.insert_temp(state_key, state);
+        }
+    });
+
+    if request.is_some() || place {
+        focus_detached_viewport(ctx, viewport_id);
+    }
+    if !place {
+        return None;
+    }
+    let pos = anchor_on_parent(ctx, viewport_id, default_size);
+    ctx.send_viewport_cmd_to(viewport_id, egui::ViewportCommand::OuterPosition(pos));
+    Some(pos)
+}
+
+fn focus_detached_viewport(ctx: &egui::Context, viewport_id: egui::ViewportId) {
+    ctx.send_viewport_cmd_to(viewport_id, egui::ViewportCommand::Minimized(false));
+    ctx.send_viewport_cmd_to(viewport_id, egui::ViewportCommand::Visible(true));
+    ctx.send_viewport_cmd_to(viewport_id, egui::ViewportCommand::Focus);
+}
+
+fn child_title_misses_parent(ctx: &egui::Context, viewport_id: egui::ViewportId) -> bool {
+    let parent = ctx.input(|i| i.viewport().outer_rect);
+    let child = ctx.input_for(viewport_id, |i| i.viewport().outer_rect);
+    match (parent, child) {
+        (Some(parent), Some(child)) => title_bar_misses_parent(parent, child),
+        _ => true,
+    }
+}
+
+fn anchor_on_parent(
+    ctx: &egui::Context,
+    viewport_id: egui::ViewportId,
+    default_size: egui::Vec2,
+) -> egui::Pos2 {
+    let parent = ctx.input(|i| i.viewport().outer_rect).unwrap_or_else(|| {
+        egui::Rect::from_min_size(egui::pos2(80.0, 48.0), egui::vec2(1100.0, 720.0))
+    });
+    let child_size = ctx
+        .input_for(viewport_id, |i| i.viewport().outer_rect.map(|rect| rect.size()))
+        .filter(|size| size.x >= 64.0 && size.y >= 64.0)
+        .unwrap_or(default_size);
+    detached_viewport_anchor(parent.min, parent.size(), child_size)
+}
+
+/// Barre de titre hors de la fenêtre parente (et pas juste à côté).
+fn title_bar_misses_parent(parent: egui::Rect, child: egui::Rect) -> bool {
+    if parent.width() < 1.0
+        || parent.height() < 1.0
+        || child.width() < 1.0
+        || child.height() < 1.0
+    {
+        return true;
+    }
+    let title = egui::Rect::from_min_size(
+        child.min,
+        egui::vec2(child.width(), TITLE_BAR_POINTS.min(child.height())),
+    );
+    if parent.expand(PARENT_NEIGHBORHOOD).intersects(title) {
+        return false;
+    }
+    let overlap = parent.intersect(child);
+    let visible = overlap.width() >= VISIBLE_OVERLAP_W && overlap.height() >= VISIBLE_OVERLAP_H;
+    !visible
+}
+
+/// Coin haut-gauche de la fenêtre détachée, sur la fenêtre parente.
+fn detached_viewport_anchor(
+    parent_min: egui::Pos2,
+    parent_size: egui::Vec2,
+    child_size: egui::Vec2,
+) -> egui::Pos2 {
+    let margin = 24.0;
+    let child_w = child_size.x.max(1.0);
+    let child_h = child_size.y.max(1.0);
+    let mut x = parent_min.x + 40.0;
+    let mut y = parent_min.y + 36.0;
+    if child_w + margin <= parent_size.x {
+        let max_x = parent_min.x + parent_size.x - child_w - margin;
+        x = x.min(max_x).max(parent_min.x);
+    } else {
+        x = parent_min.x + 16.0;
+    }
+    if child_h + margin <= parent_size.y {
+        let max_y = parent_min.y + parent_size.y - child_h - margin;
+        y = y.min(max_y).max(parent_min.y);
+    } else {
+        y = parent_min.y + 16.0;
+    }
+    let max_x = (parent_min.x + parent_size.x - 48.0).max(parent_min.x);
+    let max_y = (parent_min.y + parent_size.y - 48.0).max(parent_min.y);
+    egui::pos2(x.clamp(parent_min.x, max_x), y.clamp(parent_min.y, max_y))
+}
+
 fn clear_initial_size_hint(ctx: &egui::Context, viewport_id: egui::ViewportId) {
     ctx.data_mut(|d| d.remove::<bool>(initial_size_key(viewport_id)));
 }
@@ -493,5 +722,51 @@ pub fn config_manager_hint(ui: &mut egui::Ui, app_id: &str) {
     );
     if ui.button("Ouvrir Config Manager").clicked() {
         open_config_manager(app_id);
+    }
+}
+
+#[cfg(test)]
+mod detached_viewport_tests {
+    use super::{detached_viewport_anchor, title_bar_misses_parent};
+
+    #[test]
+    fn anchor_stays_on_parent_when_child_is_larger() {
+        let parent = egui::pos2(100.0, 80.0);
+        let pos = detached_viewport_anchor(parent, egui::vec2(900.0, 600.0), egui::vec2(1500.0, 820.0));
+        assert!(pos.x >= parent.x && pos.x < parent.x + 900.0);
+        assert!(pos.y >= parent.y && pos.y < parent.y + 600.0);
+    }
+
+    #[test]
+    fn anchor_keeps_small_child_inside_parent() {
+        let parent = egui::pos2(200.0, 100.0);
+        let parent_size = egui::vec2(1600.0, 1000.0);
+        let child = egui::vec2(960.0, 640.0);
+        let pos = detached_viewport_anchor(parent, parent_size, child);
+        assert!(pos.x >= parent.x);
+        assert!(pos.y >= parent.y);
+        assert!(pos.x + child.x <= parent.x + parent_size.x - 24.0);
+        assert!(pos.y + child.y <= parent.y + parent_size.y - 24.0);
+    }
+
+    #[test]
+    fn title_off_to_the_right_counts_as_lost() {
+        let parent = egui::Rect::from_min_size(egui::pos2(100.0, 80.0), egui::vec2(900.0, 600.0));
+        let child = egui::Rect::from_min_size(egui::pos2(2200.0, 80.0), egui::vec2(1500.0, 820.0));
+        assert!(title_bar_misses_parent(parent, child));
+    }
+
+    #[test]
+    fn title_on_parent_is_found() {
+        let parent = egui::Rect::from_min_size(egui::pos2(100.0, 80.0), egui::vec2(1200.0, 800.0));
+        let child = egui::Rect::from_min_size(egui::pos2(140.0, 116.0), egui::vec2(960.0, 640.0));
+        assert!(!title_bar_misses_parent(parent, child));
+    }
+
+    #[test]
+    fn window_beside_parent_is_not_lost() {
+        let parent = egui::Rect::from_min_size(egui::pos2(100.0, 80.0), egui::vec2(800.0, 600.0));
+        let child = egui::Rect::from_min_size(egui::pos2(920.0, 80.0), egui::vec2(700.0, 500.0));
+        assert!(!title_bar_misses_parent(parent, child));
     }
 }
