@@ -102,6 +102,7 @@ pub fn spreadsheet_export_hook(enabled: bool, busy: bool) -> ExportToolbarHook {
 /// Après la toolbar : exécute `run` si l'utilisateur a choisi **Export CSV/Excel**.
 pub fn if_spreadsheet_export_triggered(ctx: &Context, app_id: &str, run: impl FnOnce()) {
     if take_spreadsheet_export_trigger(ctx, app_id) {
+        app_runtime::gui_action(app_id, "export", "kind=spreadsheet");
         run();
     }
 }

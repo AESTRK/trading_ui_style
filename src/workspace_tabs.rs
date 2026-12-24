@@ -113,6 +113,11 @@ pub fn show_workspace_tab_strip<'a>(
         // Le souligné est peint hors du `rect` du label — réserver l’air avant le séparateur.
         ui.add_space(4.0);
     }
+    if let Some(id) = picked {
+        if id != active_id {
+            app_runtime::gui_action("workspace", "tab", &format!("tab={id}"));
+        }
+    }
     picked
 }
 

@@ -315,6 +315,18 @@ pub fn take_refresh_trigger(ctx: &Context, app_id: &str, action: RefreshAction) 
 
 pub fn if_refresh_triggered(ctx: &Context, app_id: &str, action: RefreshAction, run: impl FnOnce()) {
     if take_refresh_trigger(ctx, app_id, action) {
+        let tag = match action {
+            RefreshAction::Recherche => "recherche",
+            RefreshAction::RechercheProfonde => "profonde",
+            RefreshAction::RafraichissementUi => "ui",
+            RefreshAction::RafraichirClose => "close",
+            RefreshAction::TousLesFluxEntrants => "tous_flux",
+            RefreshAction::RechargerStatics => "recharger_statics",
+            RefreshAction::MajCatalogue => "maj_catalogue",
+            RefreshAction::RechargerReferentiel => "recharger_ref",
+            RefreshAction::RechargerHistorique => "recharger_hist",
+        };
+        app_runtime::gui_action(app_id, "refresh", &format!("kind={tag}"));
         run();
     }
 }
