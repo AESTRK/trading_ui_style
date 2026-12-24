@@ -66,6 +66,7 @@ pub struct WorkspaceTab<'a> {
 /// Bande d’onglets horizontale. Retourne l’`id` cliqué (même si déjà actif).
 pub fn show_workspace_tab_strip<'a>(
     ui: &mut Ui,
+    app_id: &str,
     style: &WorkspaceTabStyle,
     tabs: &'a [WorkspaceTab<'a>],
     active_id: &str,
@@ -115,7 +116,7 @@ pub fn show_workspace_tab_strip<'a>(
     }
     if let Some(id) = picked {
         if id != active_id {
-            app_runtime::gui_action("workspace", "tab", &format!("tab={id}"));
+            app_runtime::gui_action(app_id, "tab", &format!("tab={id}"));
         }
     }
     picked
@@ -131,6 +132,7 @@ pub fn workspace_tab_strip_trailer(ui: &mut Ui) {
 /// Bande d’onglets dans la toolbar app (hauteur standard).
 pub fn show_workspace_tab_strip_in_toolbar<'a>(
     ui: &mut Ui,
+    app_id: &str,
     tabs: &'a [WorkspaceTab<'a>],
     active_id: &str,
 ) -> Option<&'a str> {
@@ -140,7 +142,7 @@ pub fn show_workspace_tab_strip_in_toolbar<'a>(
         egui::vec2(0.0, TOOLBAR_CONTROL_HEIGHT),
         egui::Layout::left_to_right(egui::Align::Center),
         |ui| {
-            picked = show_workspace_tab_strip(ui, &style, tabs, active_id);
+            picked = show_workspace_tab_strip(ui, app_id, &style, tabs, active_id);
         },
     );
     picked

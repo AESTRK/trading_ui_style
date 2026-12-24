@@ -4,7 +4,7 @@ use std::collections::hash_map::DefaultHasher;
 use std::fs;
 use std::hash::{Hash, Hasher};
 use std::path::Path;
-use std::sync::atomic::{AtomicU32, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering};
 use std::sync::{Mutex, OnceLock, RwLock};
 use std::time::{Duration, Instant};
 
@@ -635,7 +635,36 @@ pub fn parse_appearance(raw: &str) -> Result<UiAppearance> {
     }
 }
 
-/// `true` si le délai mini entre deux sondes est écoulé (fichier relu, même si inchangé).
+static PALETTE_PROBE_INFLIGHT: AtomicBool = AtomicBool::new(false);
+
+fn probe_palette_referential() {
+    let Some(path) = referential_path_buf() else {
+        return;
+    };
+    let hash = match file_content_hash(&path) {
+        Ok(h) => h,
+        Err(e) => {
+            tracing::debug!(target: "ui_palette", "référentiel illisible (refresh ignoré): {e:#}");
+            return;
+        }
+    };
+    if *LAST_CONTENT_HASH.read().expect("palette hash lock") == hash {
+        return;
+    }
+    let next = match load_palette() {
+        Ok(p) => p,
+        Err(e) => {
+            tracing::warn!(target: "ui_palette", "rechargement palette ignoré: {e:#}");
+            return;
+        }
+    };
+    publish_appearance(next.appearance);
+    *ACTIVE.write().expect("palette lock") = next;
+    *LAST_CONTENT_HASH.write().expect("palette hash lock") = hash;
+    PALETTE_GENERATION.fetch_add(1, Ordering::Relaxed);
+}
+
+/// `true` si le délai mini entre deux sondes est écoulé. La relecture fichier tourne hors thread UI.
 pub fn refresh_if_palette_referential_changed() -> bool {
     let origin = PALETTE_PROBE_ORIGIN.get_or_init(Instant::now);
     let elapsed = origin.elapsed().as_millis().min(u128::from(u32::MAX)) as u32;
@@ -652,31 +681,25 @@ pub fn refresh_if_palette_referential_changed() -> bool {
     }
     *probe = now;
     LAST_PALETTE_PROBE_MS.store(elapsed, Ordering::Relaxed);
+    drop(probe);
 
-    let Some(path) = referential_path_buf() else {
-        return true;
-    };
-    let hash = match file_content_hash(&path) {
-        Ok(h) => h,
-        Err(e) => {
-            tracing::debug!(target: "ui_palette", "référentiel illisible (refresh ignoré): {e:#}");
-            return true;
-        }
-    };
-    if *LAST_CONTENT_HASH.read().expect("palette hash lock") == hash {
+    if PALETTE_PROBE_INFLIGHT
+        .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+        .is_err()
+    {
         return true;
     }
-    let next = match load_palette() {
-        Ok(p) => p,
-        Err(e) => {
-            tracing::warn!(target: "ui_palette", "rechargement palette ignoré: {e:#}");
-            return true;
-        }
-    };
-    publish_appearance(next.appearance);
-    *ACTIVE.write().expect("palette lock") = next;
-    *LAST_CONTENT_HASH.write().expect("palette hash lock") = hash;
-    PALETTE_GENERATION.fetch_add(1, Ordering::Relaxed);
+    if std::thread::Builder::new()
+        .name("ui-palette-probe".into())
+        .spawn(|| {
+            probe_palette_referential();
+            PALETTE_PROBE_INFLIGHT.store(false, Ordering::Release);
+        })
+        .is_err()
+    {
+        probe_palette_referential();
+        PALETTE_PROBE_INFLIGHT.store(false, Ordering::Release);
+    }
     true
 }
 

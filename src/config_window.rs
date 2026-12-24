@@ -534,7 +534,7 @@ pub fn open_config_manager(app_id: &str) {
     {
         use std::process::Command;
         let url = format!("{CONFIG_MANAGER_URL_SCHEME}://app/{app_id}");
-        let _ = Command::new("open").arg(url).status();
+        let _ = Command::new("open").arg(url).spawn();
     }
     #[cfg(not(target_os = "macos"))]
     {
@@ -618,6 +618,7 @@ pub struct ConfigPersistSync {
 }
 
 /// Variante avec les mêmes `env_keys` que `AppPaths::runtime_settings_file`.
+/// Apply disque + expand tournent hors thread UI ; le résultat arrive au tick suivant.
 pub fn poll_config_persist_sync_for(
     ctx: &egui::Context,
     app_id: &str,
@@ -625,32 +626,24 @@ pub fn poll_config_persist_sync_for(
 ) -> Option<ConfigPersistSync> {
     let persist_id = resolve_persist_app_id(app_id);
     ensure_config_persist_listener(ctx, app_id, env_keys);
+    if let Some(done) = app_runtime::take_config_persist_ui_apply(&persist_id) {
+        return Some(ConfigPersistSync {
+            persist_diff: done.persist_diff,
+            persist: done.persist,
+            commands: done.commands,
+        });
+    }
+    if app_runtime::config_persist_ui_apply_inflight(&persist_id) {
+        ctx.request_repaint();
+        return None;
+    }
     let message = app_runtime::take_config_persist_update(&persist_id)?;
-    let commands = message.commands.clone();
-    let persist_diff = message.persist_diff.clone();
-    let filtered = app_runtime::filter_persist_for_app(&persist_id, &message.persist);
-    let mut msg = message;
-    msg.persist = filtered.clone();
-    let persist = if persist_payload_nonempty(&filtered) {
-        app_runtime::apply_config_persist_message(&persist_id, env_keys, &msg)
-            .ok()
-            .filter(|v| persist_payload_nonempty(v))
-            .map(|v| app_runtime::expand_persist_for_reload(&persist_id, env_keys, &v))
-    } else {
-        let _ = app_runtime::apply_config_persist_message(&persist_id, env_keys, &msg);
-        None
-    };
-    Some(ConfigPersistSync {
-        persist_diff,
-        persist,
-        commands,
-    })
-}
-
-fn persist_payload_nonempty(persist: &serde_json::Value) -> bool {
-    persist
-        .as_object()
-        .is_some_and(|obj| obj.iter().any(|(k, v)| !k.starts_with('_') && !v.is_null()))
+    let ctx_wake = ctx.clone();
+    app_runtime::submit_config_persist_ui_apply(&persist_id, env_keys, message, move || {
+        ctx_wake.request_repaint();
+    });
+    ctx.request_repaint();
+    None
 }
 
 /// Variante avec les mêmes `env_keys` que `AppPaths::runtime_settings_file`.

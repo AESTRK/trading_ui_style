@@ -172,6 +172,8 @@ pub fn toolbar_text_button(ui: &mut egui::Ui, label: &str) -> egui::Response {
 pub struct FilterBarActions {
     pub select_all: bool,
     pub clear_selection: bool,
+    /// Champ filtre a perdu le focus (commit opérateur, pas chaque frappe).
+    pub filter_committed: bool,
 }
 
 /// Compteur + Tout sélectionner + Désélectionner, même hauteur que la toolbar.
@@ -213,15 +215,19 @@ pub fn draw_filter_selection_row(
     ui.horizontal(|ui| {
         apply_toolbar_row_style(ui);
         ui.label(RichText::new("Filtrer").strong().font(toolbar_font()));
-        ui.add(
+        let filter_resp = ui.add(
             egui::TextEdit::singleline(filter)
                 .desired_width(240.0)
                 .hint_text(hint)
                 .font(toolbar_font())
                 .min_size(egui::vec2(160.0, crate::config_window::TOOLBAR_CONTROL_HEIGHT)),
         );
+        if filter_resp.lost_focus() {
+            actions.filter_committed = true;
+        }
         if toolbar_text_button(ui, "Effacer").clicked() {
             filter.clear();
+            actions.filter_committed = true;
         }
         toolbar_separator(ui);
         ui.label(
@@ -231,7 +237,9 @@ pub fn draw_filter_selection_row(
         );
         if let Some(selected) = selected {
             toolbar_separator(ui);
+            let committed = actions.filter_committed;
             actions = draw_selection_cluster(ui, selected, noun);
+            actions.filter_committed = committed;
         }
     });
     ui.add_space(4.0);
