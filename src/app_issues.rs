@@ -278,7 +278,8 @@ fn banner_line_key(text: &str) -> String {
             let start = i;
             let end = end_of_number(&chars, i);
             let rest: String = chars[end..].iter().collect();
-            if is_duration_suffix(&rest) {
+            let decimal = chars[start..end].iter().any(|c| *c == '.' || *c == ',');
+            if is_duration_suffix(&rest) || is_percent_suffix(&rest) || decimal {
                 out.push('#');
                 i = end;
             } else {
@@ -310,6 +311,10 @@ fn end_of_number(chars: &[char], start: usize) -> usize {
         }
     }
     i
+}
+
+fn is_percent_suffix(rest: &str) -> bool {
+    rest.trim_start().starts_with('%')
 }
 
 fn is_duration_suffix(rest: &str) -> bool {
@@ -595,6 +600,14 @@ mod tests {
         assert_ne!(
             banner_line_key("5 symboles live"),
             banner_line_key("6 symboles live")
+        );
+        assert_eq!(
+            banner_line_key(
+                "Book Live/Recon (total) — écart > 2.0% — Non réalisé 2.2% (Live 16.83 · Recon 17.2)"
+            ),
+            banner_line_key(
+                "Book Live/Recon (total) — écart > 2.0% — Non réalisé 3.5% (Live 16.83 · Recon 17.42)"
+            )
         );
     }
 
