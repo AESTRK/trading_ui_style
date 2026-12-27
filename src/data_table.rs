@@ -63,6 +63,14 @@ pub fn cell_rect(
     Rect::from_min_size(egui::pos2(x, row_rect.min.y), Vec2::new(w, row_rect.height()))
 }
 
+/// Hauteur restante jusqu'au bas du panneau. `available_height()` sous-estime souvent
+/// après toolbar / bandeaux, ce qui laisse une bande vide proportionnelle à la fenêtre.
+pub fn remaining_height(ui: &Ui) -> f32 {
+    let from_max = (ui.max_rect().bottom() - ui.cursor().min.y).max(0.0);
+    let from_avail = ui.available_rect_before_wrap().height().max(0.0);
+    from_max.max(from_avail)
+}
+
 /// Désactive l'espacement vertical entre les lignes du tableau.
 pub fn with_zero_row_spacing<R>(ui: &mut Ui, f: impl FnOnce(&mut Ui) -> R) -> R {
     let spacing = ui.spacing().item_spacing;
@@ -135,7 +143,8 @@ pub fn show_sticky_header_table<R>(
 ) -> (TableHeaderEvent, R) {
     let mut header_event = TableHeaderEvent::default();
     let mut body_out: Option<R> = None;
-    let outer_height = ui.available_rect_before_wrap().height();
+    let outer_height = remaining_height(ui).max(1.0);
+    ui.set_min_height(outer_height);
     ScrollArea::horizontal()
         .id_salt(table_id.with("h_scroll"))
         .auto_shrink([false, false])
@@ -144,13 +153,15 @@ pub fn show_sticky_header_table<R>(
         .show(ui, |ui| {
             ui.vertical(|ui| {
                 header_event = with_zero_row_spacing(ui, draw_header);
-                let body_height = ui.available_height();
+                let body_height = remaining_height(ui).max(1.0);
+                ui.set_min_height(body_height);
                 body_out = Some(
                     ScrollArea::vertical()
                         .id_salt(table_id.with("v_scroll"))
                         .auto_shrink([false, false])
                         .drag_to_scroll(true)
                         .max_height(body_height)
+                        .min_scrolled_height(body_height)
                         .show(ui, |ui| with_zero_row_spacing(ui, draw_body))
                         .inner,
                 );
@@ -170,7 +181,8 @@ pub fn show_sticky_header_table_rows<R>(
 ) -> (TableHeaderEvent, R) {
     let mut header_event = TableHeaderEvent::default();
     let mut body_out: Option<R> = None;
-    let outer_height = ui.available_rect_before_wrap().height().max(row_height);
+    let outer_height = remaining_height(ui).max(row_height);
+    ui.set_min_height(outer_height);
     ScrollArea::horizontal()
         .id_salt(table_id.with("h_scroll"))
         .auto_shrink([false, false])
@@ -179,18 +191,23 @@ pub fn show_sticky_header_table_rows<R>(
         .show(ui, |ui| {
             ui.vertical(|ui| {
                 header_event = with_zero_row_spacing(ui, draw_header);
-                let body_height = ui.available_rect_before_wrap().height().max(row_height);
-                body_out = Some(
+                let body_height = remaining_height(ui).max(row_height);
+                ui.set_min_height(body_height);
+                // `show_rows` lit `item_spacing.y` avant le callback : le zéro doit
+                // être posé ici, sinon le bas du tableau reste vide dès que la
+                // fenêtre grandit.
+                body_out = Some(with_zero_row_spacing(ui, |ui| {
                     ScrollArea::vertical()
                         .id_salt(table_id.with("v_scroll"))
                         .auto_shrink([false, false])
                         .drag_to_scroll(true)
                         .max_height(body_height)
+                        .min_scrolled_height(body_height)
                         .show_rows(ui, row_height, row_count, |ui, row_range| {
-                            with_zero_row_spacing(ui, |ui| draw_rows(ui, row_range))
+                            draw_rows(ui, row_range)
                         })
-                        .inner,
-                );
+                        .inner
+                }));
             });
         });
     (header_event, body_out.expect("sticky table rows body"))
@@ -209,8 +226,8 @@ pub fn show_sticky_header_table_rows_in_viewport<R>(
 ) -> (TableHeaderEvent, R) {
     let mut header_event = TableHeaderEvent::default();
     let mut body_out: Option<R> = None;
-    let outer_height = viewport_height.max(row_height * 2.0);
-    let body_height = (outer_height - row_height).max(row_height);
+    let outer_height = viewport_height.max(remaining_height(ui)).max(row_height * 2.0);
+    ui.set_min_height(outer_height);
     ScrollArea::horizontal()
         .id_salt(table_id.with("h_scroll"))
         .auto_shrink([false, false])
@@ -219,7 +236,12 @@ pub fn show_sticky_header_table_rows_in_viewport<R>(
         .show(ui, |ui| {
             ui.vertical(|ui| {
                 header_event = with_zero_row_spacing(ui, draw_header);
-                body_out = Some(
+                let body_height = remaining_height(ui).max(row_height);
+                ui.set_min_height(body_height);
+                // `show_rows` lit `item_spacing.y` avant le callback : le zéro doit
+                // être posé ici, sinon le bas du tableau reste vide dès que la
+                // fenêtre grandit.
+                body_out = Some(with_zero_row_spacing(ui, |ui| {
                     ScrollArea::vertical()
                         .id_salt(table_id.with("v_scroll"))
                         .auto_shrink([false, false])
@@ -227,10 +249,10 @@ pub fn show_sticky_header_table_rows_in_viewport<R>(
                         .max_height(body_height)
                         .min_scrolled_height(body_height)
                         .show_rows(ui, row_height, row_count, |ui, row_range| {
-                            with_zero_row_spacing(ui, |ui| draw_rows(ui, row_range))
+                            draw_rows(ui, row_range)
                         })
-                        .inner,
-                );
+                        .inner
+                }));
             });
         });
     (header_event, body_out.expect("sticky table rows viewport body"))
