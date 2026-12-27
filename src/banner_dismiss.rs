@@ -106,6 +106,10 @@ pub fn draw_banner_close_button(
 }
 
 /// Ligne d'avertissement inline (hors bandeau top) avec bouton fermer.
+///
+/// `Ui::with_layout` prend toute la hauteur encore disponible. Dans un bandeau top
+/// cette hauteur est déjà bornée ; dans le panneau central elle avalerait les tableaux.
+/// On réserve donc d'abord une rangée compacte, comme `allocate_banner_row`.
 pub fn draw_dismissible_warning_row(
     ui: &mut egui::Ui,
     ctx: &egui::Context,
@@ -118,16 +122,18 @@ pub fn draw_dismissible_warning_row(
         if reg.is_dismissed_kind(dismiss_kind) {
             return;
         }
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
-            draw_banner_close_button(ui, reg, app_id, dismiss_kind, text, true);
-            ui.add_space(4.0);
-            ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                ui.set_max_width(ui.available_width());
-                ui.label(
-                    RichText::new(text)
-                        .color(color)
-                        .size(text_sizes().status),
-                );
+        ui.horizontal(|ui| {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                draw_banner_close_button(ui, reg, app_id, dismiss_kind, text, true);
+                ui.add_space(4.0);
+                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                    ui.set_max_width(ui.available_width());
+                    ui.label(
+                        RichText::new(text)
+                            .color(color)
+                            .size(text_sizes().status),
+                    );
+                });
             });
         });
     });
@@ -153,5 +159,37 @@ mod tests {
         reg.dismiss_kind("TEST", "stale_data", "age=10s");
         assert!(reg.is_dismissed_kind("stale_data"));
         assert!(!reg.is_dismissed_kind("market_date_mismatch"));
+    }
+
+    #[test]
+    fn dismissible_warning_row_stays_compact_in_central_panel() {
+        let ctx = egui::Context::default();
+        let mut consumed = 0.0_f32;
+        let mut remaining_after = 0.0_f32;
+        let _ = ctx.run(egui::RawInput::default(), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                ui.label("Sources externes");
+                let before = ui.available_height();
+                draw_dismissible_warning_row(
+                    ui,
+                    ctx,
+                    "TEST",
+                    "market_date_mismatch",
+                    "⚠ DATE MARCHÉ FRANKFURTER OBSOLÈTE — marché=2026-12-24 | aujourd'hui=2026-12-27 | retard=3 j",
+                    egui::Color32::from_rgb(180, 120, 0),
+                );
+                remaining_after = ui.available_height();
+                consumed = before - remaining_after;
+                ui.label("Currencies");
+            });
+        });
+        assert!(
+            consumed > 8.0 && consumed < 48.0,
+            "warning row consumed {consumed} px, remaining {remaining_after}"
+        );
+        assert!(
+            remaining_after > 200.0,
+            "tables need remaining height, got {remaining_after}"
+        );
     }
 }
