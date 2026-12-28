@@ -202,23 +202,23 @@ pub fn side_toggle_button(
     let inactive = color(p.widget_inactive);
     let border = color(p.border);
     let (fill, text_color, stroke) = if selected && order_allowed {
-        (accent, Color32::WHITE, Stroke::new(1.0, accent))
+        (accent, Color32::WHITE, Stroke::new(1.0_f32, accent))
     } else if selected {
         (
             accent.lerp_to_gamma(inactive, 0.4),
             Color32::WHITE,
-            Stroke::new(1.0, border),
+            Stroke::new(1.0_f32, border),
         )
     } else if !order_allowed {
         (
             inactive,
             ui.visuals().weak_text_color(),
-            Stroke::new(1.0, border),
+            Stroke::new(1.0_f32, border),
         )
     } else if hovered {
-        (color(p.widget_hovered), accent, Stroke::new(1.0, border))
+        (color(p.widget_hovered), accent, Stroke::new(1.0_f32, border))
     } else {
-        (inactive, accent, Stroke::new(1.0, border))
+        (inactive, accent, Stroke::new(1.0_f32, border))
     };
 
     ui.painter().rect(

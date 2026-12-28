@@ -151,6 +151,7 @@ pub fn show_resolved_banner(
     });
 }
 
+#[cfg(test)]
 fn format_board_issues(board: &StackIssueBoard) -> String {
     let mut parts: Vec<&str> = Vec::new();
     for line in board
@@ -260,6 +261,7 @@ impl IssueBannerController {
             .collect()
     }
 
+    #[cfg(test)]
     fn showing_resolved(&self) -> bool {
         self.resolved.iter().any(|flash| Instant::now() < flash.until)
     }
