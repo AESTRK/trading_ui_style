@@ -222,6 +222,29 @@ pub fn show_sticky_header_table_rows_in_viewport<R>(
     row_count: usize,
     viewport_height: f32,
     draw_header: impl FnOnce(&mut Ui) -> TableHeaderEvent,
+    draw_rows: impl FnMut(&mut Ui, std::ops::Range<usize>) -> R,
+) -> (TableHeaderEvent, R) {
+    show_sticky_header_table_rows_in_viewport_scrolled(
+        ui,
+        table_id,
+        row_height,
+        row_count,
+        viewport_height,
+        None,
+        draw_header,
+        draw_rows,
+    )
+}
+
+/// Comme [`show_sticky_header_table_rows_in_viewport`], avec défilement vers une ligne.
+pub fn show_sticky_header_table_rows_in_viewport_scrolled<R>(
+    ui: &mut Ui,
+    table_id: Id,
+    row_height: f32,
+    row_count: usize,
+    viewport_height: f32,
+    scroll_to_row: Option<usize>,
+    draw_header: impl FnOnce(&mut Ui) -> TableHeaderEvent,
     mut draw_rows: impl FnMut(&mut Ui, std::ops::Range<usize>) -> R,
 ) -> (TableHeaderEvent, R) {
     let mut header_event = TableHeaderEvent::default();
@@ -242,6 +265,14 @@ pub fn show_sticky_header_table_rows_in_viewport<R>(
                 // être posé ici, sinon le bas du tableau reste vide dès que la
                 // fenêtre grandit.
                 body_out = Some(with_zero_row_spacing(ui, |ui| {
+                    if let Some(row) = scroll_to_row.filter(|r| *r < row_count) {
+                        let scroll_id = ui.make_persistent_id(table_id.with("v_scroll"));
+                        let mut state =
+                            egui::scroll_area::State::load(ui.ctx(), scroll_id).unwrap_or_default();
+                        let target = row as f32 * row_height - (body_height - row_height) * 0.5;
+                        state.offset.y = target.max(0.0);
+                        state.store(ui.ctx(), scroll_id);
+                    }
                     ScrollArea::vertical()
                         .id_salt(table_id.with("v_scroll"))
                         .auto_shrink([false, false])
